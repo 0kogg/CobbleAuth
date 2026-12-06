@@ -4,6 +4,7 @@ package dev.endoauth.neoforge;
 /*import dev.endoauth.common.Accounts;
 import dev.endoauth.common.Crypto;
 import dev.endoauth.common.Endoauth;
+import dev.endoauth.common.Messages;
 import dev.endoauth.common.Verifier;
 import dev.endoauth.neoforge.HandshakePayloads.ChallengePayload;
 import dev.endoauth.neoforge.HandshakePayloads.ProofPayload;

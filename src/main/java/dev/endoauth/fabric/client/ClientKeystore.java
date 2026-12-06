@@ -13,11 +13,7 @@ import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.util.Properties;
 
-/**
- * Client-side device key and server fingerprint pin store.
- *
- * TODO: encrypt the private key with a passphrase or OS keyring before release.
- */
+/** Client-side device key and server fingerprint pin store. */
 public final class ClientKeystore {
     private static Path pinFile;
     private static PrivateKey privateKey;

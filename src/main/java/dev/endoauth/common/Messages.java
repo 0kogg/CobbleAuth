@@ -1,13 +1,12 @@
-package dev.endoauth.neoforge;
+package dev.endoauth.common;
 
-//? if neoforge {
-/*import java.util.Locale;
+import java.util.Locale;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 
-// Player-facing authentication messages.
+/** Player-facing authentication messages, shared by Fabric and NeoForge adapters. */
 public final class Messages {
     private Messages() {
     }
@@ -78,4 +77,3 @@ public final class Messages {
         };
     }
 }
-*///?}

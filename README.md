@@ -22,10 +22,11 @@ recompile step requires a JDK whose compiler supports `--release 25`.
 
 For mixed offline/premium servers use `online-mode=false` and `enforce-secure-profile=false`.
 No Chat Reports is an optional suggested companion for setups that hit profile-key/chat-signing
-issues; Endoauth does not hard-depend on it. Runtime defaults live in `config/endoauth/endoauth.properties`
-(`auto_enroll=true`, `whitelist_gate=false`): like password registration, a first key device enrolls
-automatically and a first verified premium UUID binds automatically unless the operator opts into the
-whitelist gate. Previously authorized accounts always work.
+issues; Endoauth does not hard-depend on it. Runtime defaults live in `config/endoauth.properties`
+(`auto_enroll=true`, `whitelist_gate=false`, `premium_probe_delay_ms=900`): like password
+registration, a first key device enrolls automatically and a first verified premium UUID binds
+automatically unless the operator opts into the whitelist gate. Previously authorized accounts
+always work.
 
 ## Current state
 
@@ -48,7 +49,7 @@ whitelist gate. Previously authorized accounts always work.
   plaintext fallback with a warning).
 - NeoForge: configuration-phase login adapter and commands implemented; basic key login and
   renamed-account fallback were runtime-tested locally (with the vanilla whitelist disabled).
-- 17 unit tests for Ed25519 crypto, verifier/enrollment logic, keystore encryption, and the
+- 17 unit tests for Ed25519 crypto, keystore encryption, verifier/enrollment logic, and the
   compatibility report (`./gradlew test`).
 
 Fabric and NeoForge were smoke-tested locally on 2026-12-06: commands, manual and automatic

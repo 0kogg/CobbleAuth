@@ -1,6 +1,6 @@
 # Endoauth — Design Specification
 
-Status: planned. No gameplay code written yet.
+Status: v0.1.0 implemented on Fabric and NeoForge (Minecraft 26.3), locally smoke-tested.
 
 ## Purpose
 
@@ -51,18 +51,18 @@ Mode (`premium` | `key`) is locked at registration and only changed by an explic
 
 ## Approval modes
 
-Whitelist entry is the only source of mode. It must exist before any handshake. Two issuers of the same assertion:
+By default (`auto_enroll=true`, `whitelist_gate=false`), first-time key devices auto-enroll and first-time verified premium UUIDs auto-bind, while operators can opt into `whitelist_gate=true` (or `auto_enroll=false`) to gate new accounts:
 
-- `manual` — op command (`/shauth approve <name>`, `/shauth authorize` with mode)
-- `automated` — invite code, Discord role check, or web portal
+- `manual` — op commands (`/endoauth authorize <name> [key|premium]`, `/endoauth approve <name|uuid>`) or vanilla whitelist when `whitelist_gate=true`
+- `automated` (planned) — invite code, Discord role check, or web portal
 
-Automated is not "no verification": it still needs an eligibility policy (single-use invite, role, domain). Otherwise it regresses to first-come-first-served, which lets an attacker claim an unregistered premium player's name on the key path.
+When gated, automated enrollment still needs an eligibility policy (single-use invite, role, domain) so an attacker cannot claim an unregistered player's name on the key path.
 
 ## Cracked path: credentials and handshake
 
-- Each **device** generates an Ed25519 keypair. Private key stays in a local encrypted keystore / passphrase-protected config, never transmitted.
+- Each **device** generates an Ed25519 keypair. Private key stays in a local keystore (`client.key`, encrypted with PBKDF2-HMAC-SHA256 + AES-GCM when `ENDOAUTH_KEYSTORE_PASSPHRASE` is set, with a plaintext fallback and warning otherwise), never transmitted.
 - Server stores only **public keys**, bound to an internal ID. Multiple public keys per account = multiple devices.
-- Server also holds a long-term Ed25519 identity key. Its fingerprint is shipped **out-of-band in the enrollment/invite link**, so first contact is verified rather than blind TOFU.
+- Server also holds a long-term Ed25519 identity key (`server.key`). In v1, clients use TOFU pinning per server address (`servers.properties`) with hard-fail on key change; shipping the server fingerprint out-of-band in enrollment/invite links is deferred.
 - Login:
   1. server sends a challenge: random nonce + server ID + server identity key + timestamp
   2. client verifies the server signature against its pinned fingerprint
@@ -74,15 +74,14 @@ Automated is not "no verification": it still needs an eligibility policy (single
 
 The enrollment boundary is the security root — treat it as the most sensitive code:
 
-- new device generates a keypair and shows a pairing code / QR derived from its fingerprint
-- enrollment requires confirmation from an **already-enrolled device or the op/portal** — an untrusted device cannot self-approve
-- first device or lost-all-devices: single-use, short-TTL enrollment link from manual/automated approval
-- every add/revoke writes an audit entry; add alerts, cooldown and revoke-all on suspicious enrollment
-- ops must themselves authenticate with a key; no op exemption
+- new device generates a keypair locally on first launch
+- with `auto_enroll=true` and `whitelist_gate=false` (the v1 defaults), the first key device for an unclaimed name enrolls automatically; when `whitelist_gate=true`, the name must already be on the vanilla whitelist (when `white-list=true`) or pre-authorized via `/endoauth authorize`
+- once an account has an enrolled key, additional unknown keys are rejected (`unknown_key`) until an operator clears keys (`/endoauth reset <name>`)
+- every add/revoke writes an audit entry
 
 ### Device management
 
-`/shauth devices list|approve|revoke` — revoking one device does not affect the others. Private keys are never copied between machines.
+`/endoauth devices <name>` and `/endoauth revoke <name> <index>` — revoking one device does not affect the others. Private keys are never copied between machines.
 
 ## Premium path
 
@@ -108,7 +107,7 @@ Implemented on Fabric:
   by verified UUID; renamed key players are found by enrolled public key.
 - Mixed/key servers must run with `enforce-secure-profile=false`. Cracked/modded clients cannot
   present Mojang chat-signing keys; leaving it enabled fails their login/chat for reasons unrelated
-  to the Endoauth proof. Startup compat checks should warn (or block in strict mode) if it is on.
+  to the Endoauth proof. Startup compat checks (`CompatScan` + `/endoauth compat`) warn when it is on without No Chat Reports; a strict fail-closed startup mode is not implemented in v1.
 
 ## Resolved on Fabric: premium mode is no longer preselected by username
 
@@ -142,19 +141,18 @@ Implemented direction:
   premium UUID, lock/migrate the mode explicitly, audit it, and invalidate the key path. A failed
   premium probe may fall back to the key challenge only when the name is not reserved by a verified
   premium UUID/account.
-- Remaining: NeoForge parity/runtime test for this probe flow, and startup compat checks for
-  `enforce-secure-profile` / No Chat Reports presence.
+- Remaining: NeoForge premium-probe parity/runtime test (basic key login and renamed fallback are tested on NeoForge), and optional `compat.mode=strict` fail-closed enforcement if desired later.
 
 ## Storage
 
-- `config/endoauth/`
+- `config/` (explicit `.properties` / line-oriented text files instead of Java `ObjectInputStream` serialization):
   - config: `endoauth.properties` (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`)
-  - accounts: internal ID, mode, current name, aliases, profile UUID, public keys, metadata
-  - pending premium approvals: verified Mojang UUID, name, IP, timestamp
-  - audit log: timestamp, actor, action, target, result
-  - replay nonces with expiry
-  - server identity keypair (generated on first run)
-- Public keys only; no shared secrets, no hashes of passwords. Java serialization replaced with an explicit, versioned format (JSON or similar) to avoid `ObjectInputStream` hazards.
+  - accounts: `accounts.properties` (internal ID, mode, current name, aliases, profile UUID, public keys)
+  - pending premium approvals: `pending.properties` (verified Mojang UUID, name, IP, timestamp)
+  - audit log: `audit.log` (tab-separated timestamp, actor, action, target, detail)
+  - server identity keypair: `server.key` (generated on first run)
+  - client keystore & pins: `client.key` (encrypted with `ENDOAUTH_KEYSTORE_PASSPHRASE` when set), `client.pub`, `servers.properties`
+  - replay nonces: in-memory `ReplayCache` with expiry (not persisted across restarts)
 
 ## Protocol
 
@@ -172,12 +170,11 @@ Distinct kick messages are a requirement, not polish.
 
 - **SkinRestorer 2.11.1+26.3** mixes into `ServerLoginPacketListenerImpl#verifyLoginAndFinishConnectionSetup` at `PlayerList.canPlayerLogin`, reads the `authenticatedProfile` **field**, keys skins by `profile.id()`, applies by `player.getUUID()`, mixin priority `1100`. We must set identity where `authenticatedProfile` is established (not only on the method argument), and avoid cancelling at the same injection point. Its presence confirms keeping vanilla UUIDs.
 - **proxy-protocol-support 1.2.2** only redirects `ServerConnectionListener#startTcpServerListener`'s `childHandler`, sets `Connection.address` from the PROXY header, and uses CIDR allowlists. No overlap with our login mixins; its IP would be usable for rate limiting. Not needed in v1 (direct connections only).
-- Our log-flattening mixin must not collide with either mod's injection points.
 
 ## Platform / build
 
 - Minecraft **26.3**, Java **25** (SkinRestorer and current tooling require it; our earlier JAVA_21 assumption is void).
-- Stonecutter with `common`, `fabric`, `neoforge` source sets. Common holds loader-agnostic logic (storage, crypto, policy, rate limiting, audit). Loaders hold thin adapters for login channels and mixins.
+- Stonecutter with a shared `src/main/java` source tree (`dev.endoauth.common`, `dev.endoauth.fabric`, `dev.endoauth.neoforge`, `dev.endoauth.mixin`) and `//? if fabric` / `//? if neoforge` guards. Common holds loader-agnostic logic (storage, crypto, policy, rate limiting, audit, shared commands/messages). Loaders hold thin adapters for login/configuration channels and mixins.
 - Fabric first; NeoForge added once the Fabric path works. Avoid a wide version matrix initially.
 - MC 26.3 uses unobfuscated/official mappings; verify against actual dependencies when scaffolding.
 

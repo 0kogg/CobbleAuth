@@ -4,6 +4,7 @@ package dev.endoauth.fabric;
 import dev.endoauth.common.Accounts;
 import dev.endoauth.common.Crypto;
 import dev.endoauth.common.Endoauth;
+import dev.endoauth.common.Messages;
 import dev.endoauth.common.Verifier;
 import dev.endoauth.mixin.accessor.ServerLoginAccessor;
 import io.netty.buffer.Unpooled;

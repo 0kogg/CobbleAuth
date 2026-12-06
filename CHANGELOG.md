@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+- Deduplicated shared Brigadier command handlers (`EndoauthCommands`) and kick message formatting (`Messages`) into `dev.endoauth.common`.
+- Audited and aligned `README.md`, `DESIGN.md`, and `V1.md` with the current implementation.
+
+## [0.1.0] - 2026-12-06
+
+### Added
+
+- Loader-agnostic core (`dev.endoauth.common`): Ed25519 crypto, domain-separated challenge/proof transcripts, account store (`accounts.properties`), pending premium approval queue (`pending.properties`), append-only audit log (`audit.log`), in-memory replay cache, per-IP rate limiter, and runtime config (`endoauth.properties` with `auto_enroll=true`, `whitelist_gate=false`, `premium_probe_delay_ms=900`).
+- Fabric login-phase adapter (`26.3-fabric`): `challenge -> proof -> result` handshake, TOFU server fingerprint pinning (`servers.properties`) with hard-fail on change, pretty kick messages, and vanilla whitelist auto-sync.
+- Premium probe and stable identity (`PremiumLoginMixin`, `LoginAuthFallbackMixin`): forces vanilla `State.KEY` for known premium accounts and unknown names, binds verified Mojang UUIDs automatically (or queues in `/endoauth pending` when `whitelist_gate=true`), falls back to the key challenge after a randomized delay for non-premium names, and preserves profile UUIDs across renames for key accounts.
+- Passphrase-encrypted client device keystore (`KeystoreCrypto`) via `ENDOAUTH_KEYSTORE_PASSPHRASE` (PBKDF2-HMAC-SHA256 + AES-GCM), with a plaintext fallback and warning when unset.
+- NeoForge configuration-phase adapter (`26.3-neoforge`) with key handshake and owner commands (basic key login and renamed-account fallback smoke-tested locally with vanilla whitelist disabled).
+- Startup compatibility scan (`CompatScan` and `/endoauth compat`): checks `online-mode`, `enforce-secure-profile`, optional No Chat Reports (`nochatreports`), Floodgate presence (detection only), and known conflicting auth/proxy mods.
+- Owner management commands: `/endoauth help`, `authorize`, `unauthorize`, `reset`, `list`, `compat`, `pending`, `approve`, `devices`, and `revoke`.
+- 16 unit tests covering Ed25519 crypto, keystore encryption, verifier/enrollment policy, and compatibility reporting.
