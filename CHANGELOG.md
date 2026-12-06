@@ -7,9 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Deduplicated shared Brigadier command handlers (`EndoauthCommands`) and kick message formatting (`Messages`) into `dev.endoauth.common`.
-- Audited and aligned `README.md`, `DESIGN.md`, and `V1.md` with the current implementation.
-
 ## [0.1.0] - 2026-12-06
 
 ### Added
@@ -21,4 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - NeoForge configuration-phase adapter (`26.3-neoforge`) with key handshake and owner commands (basic key login and renamed-account fallback smoke-tested locally with vanilla whitelist disabled).
 - Startup compatibility scan (`CompatScan` and `/endoauth compat`): checks `online-mode`, `enforce-secure-profile`, optional No Chat Reports (`nochatreports`), Floodgate presence (detection only), and known conflicting auth/proxy mods.
 - Owner management commands: `/endoauth help`, `authorize`, `unauthorize`, `reset`, `list`, `compat`, `pending`, `approve`, `devices`, and `revoke`.
-- 16 unit tests covering Ed25519 crypto, keystore encryption, verifier/enrollment policy, and compatibility reporting.
+- 17 unit tests covering Ed25519 crypto, keystore encryption, verifier/enrollment policy, and compatibility reporting.
+- Deduplicated shared Brigadier command handlers (`EndoauthCommands`) and kick message formatting (`Messages`) into `dev.endoauth.common`.
+- Audited and aligned `README.md`, `DESIGN.md`, and `V1.md` with the current implementation.

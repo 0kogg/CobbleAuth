@@ -6,7 +6,9 @@
   "description": "Identity authentication for offline and mixed Minecraft servers.",
   "authors": ["Endoauth contributors"],
   "contact": {
-    "homepage": "https://github.com/endoauth/endoauth"
+    "homepage": "https://github.com/0kogg/Endoauth",
+    "sources": "https://github.com/0kogg/Endoauth",
+    "issues": "https://github.com/0kogg/Endoauth/issues"
   },
   "license": "MIT",
   "icon": "assets/endoauth/icon.png",

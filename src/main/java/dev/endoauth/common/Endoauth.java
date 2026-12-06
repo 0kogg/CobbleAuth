@@ -18,6 +18,7 @@ public final class Endoauth {
     public static final System.Logger LOGGER = System.getLogger("Endoauth");
     public static final String NAMESPACE = "endoauth";
     public static final String SERVER_ID = "endoauth-server";
+    public static final String VERSION = "0.1.0";
 
     private static Accounts accounts;
     private static PendingApprovals pendingApprovals;

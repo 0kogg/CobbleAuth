@@ -79,7 +79,7 @@ public final class ClientHandshake {
             return;
         }
 
-        context.reply(new ProofPayload(clientKey, proof, payload.nonce(), payload.timestamp(), "0.1.0"));
+        context.reply(new ProofPayload(clientKey, proof, payload.nonce(), payload.timestamp(), Endoauth.VERSION));
     }
 
     private static void handleResult(ResultPayload payload, IPayloadContext context) {

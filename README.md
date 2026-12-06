@@ -49,6 +49,8 @@ always work.
   plaintext fallback with a warning).
 - NeoForge: configuration-phase login adapter and commands implemented; basic key login and
   renamed-account fallback were runtime-tested locally (with the vanilla whitelist disabled).
+  Caveat: renamed key logins with `white-list=true` may still need the new name whitelisted first
+  (NeoForge proofs run in the configuration phase, after vanilla's whitelist check).
 - 17 unit tests for Ed25519 crypto, keystore encryption, verifier/enrollment logic, and the
   compatibility report (`./gradlew test`).
 

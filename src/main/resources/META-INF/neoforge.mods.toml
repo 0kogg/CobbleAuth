@@ -9,6 +9,8 @@ displayName = "${name}"
 version = "${version}"
 authors = "Endoauth contributors"
 description = "Identity authentication for offline and mixed Minecraft servers."
+displayURL = "https://github.com/0kogg/Endoauth"
+issueTrackerURL = "https://github.com/0kogg/Endoauth/issues"
 iconFile = "assets/endoauth/icon.png"
 
 [[mixins]]

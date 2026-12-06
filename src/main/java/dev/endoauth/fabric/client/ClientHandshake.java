@@ -81,7 +81,7 @@ public final class ClientHandshake {
                     out.writeByteArray(proof);
                     out.writeUtf(nonce);
                     out.writeLong(timestamp);
-                    out.writeUtf("0.1.0");
+                    out.writeUtf(Endoauth.VERSION);
                     return out;
                 }, client));
 
