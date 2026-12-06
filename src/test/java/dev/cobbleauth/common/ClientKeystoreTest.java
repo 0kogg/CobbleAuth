@@ -186,6 +186,25 @@ class ClientKeystoreTest {
         assertFalse(ClientKeystore.isLocked());
         assertTrue(ClientKeystore.isOsKeyringBacked());
         assertEquals(firstPub, ClientKeystore.publicKey());
+
+        // Switching to Passphrase mode keeps the OS-keyring-wrapped key unlocked until user sets a passphrase
+        ClientConfig.Values passCfg = autoCfg.withKeystoreMode(ClientConfig.KeystoreMode.PASSPHRASE);
+        ClientConfig.save(passCfg);
+        ClientKeystore.initWithConfig(dir, passCfg, null);
+        assertFalse(ClientKeystore.isLocked());
+        assertTrue(ClientKeystore.isOsKeyringBacked());
+        assertTrue(ClientKeystore.needsUserPassphraseSetup());
+
+        char[] userSecret = "my-custom-passphrase".toCharArray();
+        ClientKeystore.encryptKey(userSecret);
+        assertFalse(ClientKeystore.isOsKeyringBacked());
+        assertFalse(ClientKeystore.needsUserPassphraseSetup());
+        assertTrue(keyringStore.isEmpty());
+
+        ClientKeystore.initWithConfig(dir, passCfg, null);
+        assertTrue(ClientKeystore.isLocked());
+        ClientKeystore.unlock(userSecret);
+        assertEquals(firstPub, ClientKeystore.publicKey());
     }
 
     @Test

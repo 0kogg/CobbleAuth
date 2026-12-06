@@ -419,6 +419,10 @@ public class CobbleAuthClientScreen extends Screen {
             ClientConfig.save(updated);
             if (reloadKeystore) {
                 ClientKeystore.reloadFromConfig();
+                if (ClientKeystore.needsUserPassphraseSetup()) {
+                    ScreenCompat.setScreen(this.minecraft, new CobbleAuthPassphraseManageScreen(this));
+                    return;
+                }
                 setStatus("Saved and reloaded keystore (" + ClientKeystore.activeStorageLabel() + ").", 0xFF55FF55);
             } else {
                 setStatus("Saved client preferences.", 0xFF55FF55);

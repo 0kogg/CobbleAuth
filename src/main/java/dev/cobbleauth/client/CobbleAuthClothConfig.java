@@ -14,6 +14,7 @@ import java.util.Optional;
 import me.shedaniel.clothconfig2.api.ConfigBuilder;
 import me.shedaniel.clothconfig2.api.ConfigCategory;
 import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -31,6 +32,7 @@ public final class CobbleAuthClothConfig {
 
         final ClientConfig.KeystoreMode[] keystoreMode = {current.keystoreMode()};
         final String[] manualKeystorePath = {current.manualKeystorePath()};
+        final boolean[] editPassphraseOnSave = {false};
         final boolean[] strictPinning = {current.strictPinning()};
         final boolean[] requireTransportEncryption = {current.requireTransportEncryption()};
         final boolean[] autoAcceptInvitePins = {current.autoAcceptInvitePins()};
@@ -75,6 +77,15 @@ public final class CobbleAuthClothConfig {
                         Component.literal("Game Folder: stores key in cobbleauth-DoNotCopyThisFolder"),
                         Component.literal("Manual Path: uses custom path below"))
                 .setSaveConsumer(v -> keystoreMode[0] = v)
+                .build());
+
+        generalCat.addEntry(entries.startBooleanToggle(
+                        Component.literal("Set / Randomize Passphrase"),
+                        editPassphraseOnSave[0])
+                .setDefaultValue(false)
+                .setTooltip(Component.literal(
+                        "Turn ON and Save to open the masked passphrase + Randomize setup screen (also opens automatically when switching to Passphrase mode)."))
+                .setSaveConsumer(v -> editPassphraseOnSave[0] = v)
                 .build());
 
         generalCat.addEntry(entries.startStrField(
@@ -204,6 +215,14 @@ public final class CobbleAuthClothConfig {
                 parsePinEntry(raw).ifPresent(parsed -> nextPins.put(parsed.normalizedPinKey(), parsed.fingerprint()));
             }
             ClientKeystore.replaceAllPins(nextPins);
+
+            boolean openPassphraseSetup = editPassphraseOnSave[0] || ClientKeystore.needsUserPassphraseSetup();
+            if (openPassphraseSetup) {
+                Minecraft mc = Minecraft.getInstance();
+                if (mc != null) {
+                    mc.execute(() -> ScreenCompat.setScreen(mc, new CobbleAuthPassphraseManageScreen(parent)));
+                }
+            }
         });
 
         return builder.build();

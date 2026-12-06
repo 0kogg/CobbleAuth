@@ -109,11 +109,13 @@ public final class ClientKeystore {
                 if (KeystoreCrypto.isEncrypted(stored)) {
                     encryptedOnDisk = true;
                     encryptedKeyMaterial = stored;
+                    boolean tryKeyringDecrypt = (allowKeyring || mode == ClientConfig.KeystoreMode.PASSPHRASE)
+                            && keyringDetection.available();
                     if (passphrase != null && passphrase.length > 0) {
                         String decrypted = KeystoreCrypto.decrypt(stored, passphrase);
                         privateKey = Crypto.decodePrivateKey(decrypted);
                         locked = false;
-                    } else if (allowKeyring && keyringDetection.available()) {
+                    } else if (tryKeyringDecrypt) {
                         Optional<String> secret = OsKeyring.loadSecret(configDirectory);
                         if (secret.isPresent()) {
                             try {
@@ -239,6 +241,11 @@ public final class ClientKeystore {
 
     public static synchronized boolean isOsKeyringBacked() {
         return osKeyringBacked;
+    }
+
+    public static synchronized boolean needsUserPassphraseSetup() {
+        return ClientConfig.values().keystoreMode() == ClientConfig.KeystoreMode.PASSPHRASE
+                && (!encryptedOnDisk || osKeyringBacked);
     }
 
     public static synchronized boolean isManualMode() {

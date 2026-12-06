@@ -1,6 +1,8 @@
 package dev.cobbleauth.client;
 
+import dev.cobbleauth.common.ClientConfig;
 import dev.cobbleauth.common.ClientKeystore;
+import dev.cobbleauth.common.CobbleAuth;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
@@ -117,8 +119,11 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
                 ClientKeystore.changePassphrase(oldChars, next.toCharArray());
             } else {
                 ClientKeystore.encryptKey(next.toCharArray());
+                if (ClientConfig.values().keystoreMode() != ClientConfig.KeystoreMode.PASSPHRASE) {
+                    ClientConfig.save(ClientConfig.values().withKeystoreMode(ClientConfig.KeystoreMode.PASSPHRASE));
+                }
             }
-            onClose();
+            ScreenCompat.setScreen(this.minecraft, this.parent);
         } catch (GeneralSecurityException | IOException | IllegalStateException e) {
             this.statusText = Component.literal("Failed: " + e.getMessage());
             this.statusColor = 0xFFFF5555;
@@ -127,6 +132,15 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (ClientKeystore.needsUserPassphraseSetup()) {
+            try {
+                ClientConfig.save(ClientConfig.values().withKeystoreMode(ClientConfig.KeystoreMode.AUTO));
+                ClientKeystore.reloadFromConfig();
+            } catch (IOException e) {
+                CobbleAuth.LOGGER.log(System.Logger.Level.WARNING,
+                        "Failed to revert keystore mode after cancel: " + e.getMessage());
+            }
+        }
         ScreenCompat.setScreen(this.minecraft, this.parent);
     }
 
