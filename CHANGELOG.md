@@ -21,3 +21,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 17 unit tests covering Ed25519 crypto, keystore encryption, verifier/enrollment policy, and compatibility reporting.
 - Deduplicated shared Brigadier command handlers (`EndoauthCommands`) and kick message formatting (`Messages`) into `dev.endoauth.common`.
 - Audited and aligned `README.md`, `DESIGN.md`, and `V1.md` with the current implementation.
+- Release stabilization: added `RELEASE.md` (supported versions, setup, known limitations, checksum verification, Modrinth metadata checklist, release-notes template), documented explicit server/client backup files in `README.md`, updated `assets/endoauth/icon.png` to a 256x256 PNG rendered from `assets/icon.svg`, and updated GitHub Actions release staging to attach runnable mod jars only plus `SHA256SUMS.txt`.

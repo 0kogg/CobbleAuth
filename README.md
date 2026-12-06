@@ -4,8 +4,8 @@
 
 Created in [T3 Code](https://t3.codes).
 
-Authentication for offline and mixed Minecraft servers. See [DESIGN.md](DESIGN.md) for the full specification
-and [ROADMAP.md](ROADMAP.md) for the handover plan.
+Authentication for offline and mixed Minecraft servers. See [DESIGN.md](DESIGN.md) for the full specification,
+[RELEASE.md](RELEASE.md) for release notes and checksums, and [ROADMAP.md](ROADMAP.md) for the handover plan.
 
 ## Build
 
@@ -28,6 +28,23 @@ issues; Endoauth does not hard-depend on it. Runtime defaults live in `config/en
 registration, a first key device enrolls automatically and a first verified premium UUID binds
 automatically unless the operator opts into the whitelist gate. Previously authorized accounts
 always work.
+
+## Data files & backups
+
+Back up these files under your instance `config/` directory before upgrading or moving servers:
+
+- **Server (`config/`):**
+  - `server.key` — server Ed25519 identity keypair (**secret**; rotating it breaks existing client TOFU pins)
+  - `accounts.properties` — enrolled accounts, profile UUIDs, aliases, and public keys
+  - `pending.properties` — verified premium UUIDs awaiting `/endoauth approve`
+  - `endoauth.properties` — runtime settings (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`)
+  - `audit.log` — append-only log of security-relevant actions
+- **Client (`config/`):**
+  - `client.key` — per-device Ed25519 private key (**secret**; encrypted when `ENDOAUTH_KEYSTORE_PASSPHRASE` is set)
+  - `client.pub` — corresponding device public key
+  - `servers.properties` — TOFU server fingerprint pins
+
+> **Warning:** Never share or commit `server.key` or `client.key`.
 
 ## Current state
 
