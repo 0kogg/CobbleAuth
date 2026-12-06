@@ -27,4 +27,7 @@ public interface ServerLoginAccessor {
 
     @Invoker("startClientVerification")
     void invokeStartClientVerification(GameProfile profile);
+
+    @Invoker("verifyLoginAndFinishConnectionSetup")
+    void invokeVerifyLoginAndFinishConnectionSetup(GameProfile profile);
 }

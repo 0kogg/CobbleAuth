@@ -1,18 +1,29 @@
 package dev.endoauth.fabric.client;
 
 //? if fabric {
+import dev.endoauth.client.EndoauthPinMismatchScreen;
+import dev.endoauth.common.ClientKeystore;
 import dev.endoauth.common.Crypto;
 import dev.endoauth.common.Endoauth;
+import dev.endoauth.common.InvitePin;
 import dev.endoauth.fabric.ServerHandshake;
 import io.netty.buffer.Unpooled;
-import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.security.GeneralSecurityException;
 import java.security.PublicKey;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.client.networking.v1.ClientLoginNetworking;
 import net.fabricmc.fabric.mixin.networking.client.accessor.ClientHandshakePacketListenerImplAccessor;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 
 /** Fabric client side of the Ed25519 challenge-response login handshake. */
 public final class ClientHandshake {
@@ -22,6 +33,7 @@ public final class ClientHandshake {
     public static void register() {
         ClientLoginNetworking.registerGlobalReceiver(ServerHandshake.CHALLENGE,
                 (client, handler, buf, callbacks) -> CompletableFuture.supplyAsync(() -> {
+                    Connection connection = ((ClientHandshakePacketListenerImplAccessor) handler).getConnection();
                     String nonce;
                     String serverId;
                     String encodedServerKey;
@@ -35,6 +47,7 @@ public final class ClientHandshake {
                         serverSignature = buf.readByteArray();
                     } catch (RuntimeException e) {
                         Endoauth.LOGGER.log(System.Logger.Level.WARNING, "Server sent a malformed login challenge");
+                        disconnect(connection, "[Endoauth] Server sent a malformed login challenge");
                         return null;
                     }
 
@@ -43,26 +56,36 @@ public final class ClientHandshake {
                         serverKey = Crypto.decodePublicKey(encodedServerKey);
                     } catch (GeneralSecurityException | IllegalArgumentException e) {
                         Endoauth.LOGGER.log(System.Logger.Level.WARNING, "Server sent an invalid identity key");
+                        disconnect(connection, "[Endoauth] Server sent an invalid identity key");
                         return null;
                     }
 
                     String fingerprint = Crypto.fingerprint(serverKey);
-                    String pinKey = remoteHost(handler);
-                    if (pinKey == null) {
-                        var currentServer = client.getCurrentServer();
-                        pinKey = currentServer != null && currentServer.ip != null && !currentServer.ip.isEmpty()
-                                ? currentServer.ip
-                                : serverId;
-                    }
-                    if (!ClientKeystore.checkPin(pinKey, fingerprint)) {
+                    ServerData currentServer = client.getCurrentServer();
+                    SocketAddress remoteAddr = connection == null ? null : connection.getRemoteAddress();
+                    String pinKey = InvitePin.normalizePinKey(
+                            currentServer != null ? currentServer.ip : null, remoteAddr, serverId);
+                    String legacyKey = InvitePin.legacyHostKey(remoteAddr);
+
+                    if (!ClientKeystore.checkPin(pinKey, legacyKey, fingerprint)) {
                         Endoauth.LOGGER.log(System.Logger.Level.ERROR,
                                 "Aborting login: server fingerprint mismatch for " + pinKey);
+                        String expected = ClientKeystore.getPin(pinKey, legacyKey);
+                        disconnect(connection, "[Endoauth] Server fingerprint mismatch for " + pinKey);
+                        showMismatchScreen(client, currentServer, pinKey, expected, fingerprint);
                         return null;
                     }
 
-                    byte[] expected = Crypto.challengeTranscript(serverId, fingerprint, nonce, timestamp);
-                    if (!Crypto.verify(serverKey, expected, serverSignature)) {
+                    byte[] expectedSig = Crypto.challengeTranscript(serverId, fingerprint, nonce, timestamp);
+                    if (!Crypto.verify(serverKey, expectedSig, serverSignature)) {
                         Endoauth.LOGGER.log(System.Logger.Level.WARNING, "Server failed to prove its identity");
+                        disconnect(connection, "[Endoauth] Server failed to prove its identity");
+                        return null;
+                    }
+
+                    if (ClientKeystore.isLocked() || ClientKeystore.privateKey() == null) {
+                        Endoauth.LOGGER.log(System.Logger.Level.WARNING, "Client keystore is locked");
+                        disconnect(connection, "[Endoauth] Client keystore is locked; unlock before connecting");
                         return null;
                     }
 
@@ -73,6 +96,7 @@ public final class ClientHandshake {
                         proof = Crypto.sign(ClientKeystore.privateKey(), transcript);
                     } catch (GeneralSecurityException e) {
                         Endoauth.LOGGER.log(System.Logger.Level.ERROR, "Failed to sign login proof", e);
+                        disconnect(connection, "[Endoauth] Failed to sign login proof");
                         return null;
                     }
 
@@ -97,13 +121,35 @@ public final class ClientHandshake {
         Endoauth.LOGGER.log(System.Logger.Level.DEBUG, "Fabric client handshake registered");
     }
 
-    private static String remoteHost(net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl handler) {
-        var connection = ((ClientHandshakePacketListenerImplAccessor) handler).getConnection();
-        SocketAddress remoteAddress = connection == null ? null : connection.getRemoteAddress();
-        if (remoteAddress instanceof InetSocketAddress inet) {
-            return inet.getAddress() != null ? inet.getAddress().getHostAddress() : inet.getHostString();
+    private static void disconnect(Connection connection, String message) {
+        if (connection != null) {
+            connection.disconnect(Component.literal(message));
         }
-        return null;
+    }
+
+    private static void showMismatchScreen(
+            Minecraft client,
+            ServerData currentServer,
+            String pinKey,
+            String expected,
+            String received) {
+        if (client == null) {
+            return;
+        }
+        client.execute(() -> {
+            Screen fallbackParent = new JoinMultiplayerScreen(new TitleScreen());
+            Runnable reconnect = currentServer == null
+                    ? null
+                    : () -> ConnectScreen.startConnecting(
+                            fallbackParent,
+                            client,
+                            ServerAddress.parseString(currentServer.ip),
+                            currentServer,
+                            false,
+                            null);
+            client.gui.setScreen(new EndoauthPinMismatchScreen(
+                    fallbackParent, pinKey, expected, received, reconnect));
+        });
     }
 }
 //?}

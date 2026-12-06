@@ -4,6 +4,8 @@ package dev.endoauth.fabric;
 import dev.endoauth.common.Accounts;
 import dev.endoauth.common.Crypto;
 import dev.endoauth.common.Endoauth;
+import dev.endoauth.common.EndoauthCommands;
+import dev.endoauth.common.FloodgateLoginState;
 import dev.endoauth.common.Messages;
 import dev.endoauth.common.Verifier;
 import dev.endoauth.mixin.accessor.ServerLoginAccessor;
@@ -38,6 +40,14 @@ public final class ServerHandshake {
 
     public static void register() {
         ServerLoginConnectionEvents.QUERY_START.register((handler, server, sender, synchronizer) -> {
+            Connection connection = ((ServerLoginPacketListenerImplAccessor) handler).getConnection();
+            if (connection == null || !connection.isConnected()) {
+                return;
+            }
+            if (((FloodgateLoginState) (Object) handler).endoauth$isFloodgateVerified()) {
+                return;
+            }
+
             String name = normalizeName(handler.getUserName());
             Accounts.Account account = Endoauth.accounts().byCurrentName(name).orElse(null);
 
@@ -46,13 +56,23 @@ public final class ServerHandshake {
             if (account != null && account.mode == Accounts.Mode.PREMIUM) {
                 return;
             }
+            GameProfile authenticatedProfile = ((ServerLoginAccessor) (Object) handler).getAuthenticatedProfile();
+            if (authenticatedProfile != null && authenticatedProfile.id() != null) {
+                Accounts.Account byUuid = Endoauth.accounts()
+                        .byProfileUuid(authenticatedProfile.id().toString())
+                        .orElse(null);
+                if (byUuid != null && byUuid.mode == Accounts.Mode.PREMIUM) {
+                    return;
+                }
+            }
             // An unknown name is allowed through the challenge: a valid key identifies its
             // account and Verifier treats the new name as a rename. Only a name that belongs
             // to a different account is rejected.
 
-            Connection connection = ((ServerLoginPacketListenerImplAccessor) handler).getConnection();
             String ip = remoteIp(connection.getRemoteAddress());
             if (!Endoauth.limiter().allow(ip)) {
+                Endoauth.stats().recordRateLimited();
+                Endoauth.stats().recordFailure("rate_limited");
                 deny(sender, "rate_limited");
                 return;
             }
@@ -66,6 +86,7 @@ public final class ServerHandshake {
                         Crypto.challengeTranscript(Endoauth.SERVER_ID, Endoauth.serverFingerprint(), nonce, timestamp));
             } catch (GeneralSecurityException e) {
                 Endoauth.LOGGER.log(System.Logger.Level.ERROR, "Failed to sign login challenge", e);
+                Endoauth.stats().recordFailure("internal_error");
                 deny(sender, "internal_error");
                 return;
             }
@@ -83,6 +104,7 @@ public final class ServerHandshake {
             ServerLoginNetworking.registerReceiver(handler, CHALLENGE,
                     (mcServer, netHandler, understood, buf, loginSync, responseSender) -> {
                         if (!understood) {
+                            Endoauth.stats().recordFailure("requires_mod");
                             deny(netHandler, "requires_mod");
                             done.complete(null);
                             return;
@@ -100,6 +122,7 @@ public final class ServerHandshake {
                             version = buf.isReadable() ? buf.readUtf(64) : "0.0.0";
                         } catch (RuntimeException e) {
                             Endoauth.limiter().recordFailure(ip);
+                            Endoauth.stats().recordFailure("malformed_proof");
                             deny(netHandler, "malformed_proof");
                             done.complete(null);
                             return;
@@ -108,6 +131,7 @@ public final class ServerHandshake {
                         mcServer.execute(() -> {
                             if (!nonce.equals(proofNonce) || proofTimestamp != timestamp) {
                                 Endoauth.limiter().recordFailure(ip);
+                                Endoauth.stats().recordFailure("challenge_mismatch");
                                 sendResult(netHandler, false, "challenge_mismatch");
                                 deny(netHandler, "challenge_mismatch");
                                 Endoauth.LOGGER.log(System.Logger.Level.WARNING,
@@ -124,7 +148,10 @@ public final class ServerHandshake {
                             if (!result.accepted()) {
                                 deny(netHandler, result.reason());
                             } else {
-                                applyStableProfile(netHandler, result.account());
+                                applyStableProfile(netHandler, result.account(), clientKey);
+                                if (result.newlyEnrolled()) {
+                                    EndoauthCommands.notifyEnrollment(mcServer, result.account(), clientKey, ip);
+                                }
                             }
                             Endoauth.LOGGER.log(System.Logger.Level.INFO,
                                     "Login " + (result.accepted() ? "approved" : "rejected") + " for " + name
@@ -148,7 +175,8 @@ public final class ServerHandshake {
 
     private static void applyStableProfile(
             net.minecraft.server.network.ServerLoginPacketListenerImpl handler,
-            Accounts.Account account) {
+            Accounts.Account account,
+            String clientKey) {
         if (account == null || account.profileUuid == null || account.profileUuid.isEmpty()) {
             return;
         }
@@ -159,10 +187,11 @@ public final class ServerHandshake {
             if (current == null) {
                 return;
             }
-            GameProfile effective = stable.equals(current.id())
+            GameProfile effective = (stable.equals(current.id()) && account.name.equals(current.name()))
                     ? current
                     : new GameProfile(stable, account.name, current.properties());
             accessor.setAuthenticatedProfile(effective);
+            Endoauth.sessions().record(effective.id(), clientKey);
 
             var server = accessor.getServer();
             if (server != null) {

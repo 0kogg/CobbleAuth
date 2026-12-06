@@ -27,6 +27,9 @@ repositories {
     strictMaven("https://api.modrinth.com/maven", "Modrinth", "maven.modrinth")
 }
 
+val testUser = providers.gradleProperty("endoauth.testUsername").orNull
+val testServer = providers.gradleProperty("endoauth.testServer").orElse("127.0.0.1:25565").get()
+
 neoForge {
     enable {
         version = sc.properties["deps.neo_loader"]
@@ -45,9 +48,7 @@ neoForge {
         register("client") {
             gameDirectory = file("../../run/")
             client()
-            val testUser = project.findProperty("endoauth.testUsername") as String?
             if (testUser != null) {
-                val testServer = project.findProperty("endoauth.testServer") as String? ?: "127.0.0.1:25565"
                 programArgument("--username")
                 programArgument(testUser)
                 programArgument("--quickPlayMultiplayer")

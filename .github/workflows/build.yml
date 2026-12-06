@@ -25,16 +25,32 @@ jobs:
       - name: Build mods
         run: ./gradlew build --no-daemon
 
+      - name: Stage release assets
+        run: |
+          rm -rf dist
+          mkdir -p dist
+          for jar in versions/*/build/libs/*.jar; do
+            case "$jar" in
+              *-sources.jar|*-dev.jar|*-javadoc.jar) continue ;;
+            esac
+            cp "$jar" dist/
+          done
+          ls -la dist/
+          test -f dist/endoauth-fabric-*.jar
+          test -f dist/endoauth-neoforge-*.jar
+          test "$(ls -1 dist/*.jar | wc -l)" -eq 2
+          (cd dist && sha256sum *.jar > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: endoauth-${{ github.ref_name }}
-          path: |
-            versions/*/build/libs/*.jar
+          path: dist/*
           if-no-files-found: error
 
       - name: Attach jars to release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: versions/*/build/libs/*.jar
+          files: dist/*

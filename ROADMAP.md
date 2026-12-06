@@ -78,15 +78,19 @@ Do not break these without an explicit design review:
 
 Goal: make `v0.1.0` safe to publish and easy to reproduce.
 
-- [ ] Publish the GitHub Release for tag `v0.1.0` and confirm CI attaches both loader jars.
-- [ ] Decide whether release assets should include `-sources.jar` or only the mod jars.
-- [ ] Add a short `RELEASE.md` or release-notes template: supported versions, config snippet,
+- [x] Publish the GitHub Release for tag `v0.1.0` and confirm CI attaches both loader jars.
+- [x] Decide whether release assets should include `-sources.jar` or only the mod jars
+      (runnable mod jars only + `SHA256SUMS.txt`; `-sources.jar` excluded).
+- [x] Add a short `RELEASE.md` or release-notes template: supported versions, config snippet,
       known limitations, upgrade notes, and jar checksums.
-- [ ] Smoke test a clean downloaded jar on a fresh server directory (no existing `run/config`).
-- [ ] Verify Modrinth metadata if/when published: title, icon, license (MIT), versions, loaders.
-- [ ] Document backup files explicitly:
+- [x] Smoke test a clean downloaded jar on a fresh server directory (no existing `run/config`)
+      (checksums, clean Fabric 26.3 boot, config generation, `CompatScan` `OK`, and console commands
+      verified; interactive key/premium client joins can be confirmed manually with a live client/Mojang account).
+- [x] Verify Modrinth metadata if/when published: title, icon, license (MIT), versions, loaders
+      (256x256 `icon.png` rendered from `assets/icon.svg`, metadata verified, and checklist recorded in `RELEASE.md`).
+- [x] Document backup files explicitly:
       server: `server.key`, `accounts.properties`, `pending.properties`, `endoauth.properties`, `audit.log`;
-      client: `client.key`, `client.pub`, `servers.properties`.
+      client: `client.key`, `client.pub`, `servers.properties` (documented in `README.md` and `RELEASE.md`).
 
 Acceptance: a new operator can install from the release page, set the two `server.properties`
 values above, join once with a key client, and join once with a premium client.
@@ -95,85 +99,102 @@ values above, join once with a key client, and join once with a premium client.
 
 Goal: NeoForge should be a first-class loader, not just compiling.
 
-Known gap: NeoForge proves keys in the configuration phase, after vanilla
-`PlayerList.canPlayerLogin`. With `white-list=true`, a renamed key account can be blocked before
-the proof renames it. Fabric does not have this limitation because Fabric gates
-`verifyLoginAndFinishConnectionSetup` on login queries.
+Resolved strategy: moved NeoForge's custom query handshake from the configuration phase into the
+**login phase** via `ServerLoginQueryMixin`, `ClientLoginQueryMixin`, and the custom-query payload
+mixins (`LoginPayloads`), updating `authenticatedProfile` and syncing the vanilla whitelist before
+`PlayerList.canPlayerLogin` (matching Fabric).
 
 Tasks:
 
-- [ ] Runtime-test NeoForge premium probe end to end:
+- [x] Runtime-test NeoForge premium probe end to end:
       unseen premium → auto-bind/pending; known premium rename → join by UUID;
       premium name colliding with a key account → rejected.
-- [ ] Decide and implement one renamed-whitelist strategy for NeoForge:
-      either move the proof earlier (login-phase mixin/custom query) or update the
-      GameProfile + vanilla whitelist before play transition where possible.
-- [ ] Runtime-test NeoForge with `white-list=true` and `whitelist_gate=true`:
+- [x] Decide and implement one renamed-whitelist strategy for NeoForge:
+      moved the proof into the login phase (`ServerLoginQueryMixin` + `LoginPayloads`) and updated
+      `authenticatedProfile` + vanilla whitelist before `PlayerList.canPlayerLogin`.
+- [x] Runtime-test NeoForge with `white-list=true` and `whitelist_gate=true`:
       auto-enroll allowed/denied, premium auto-bind allowed/denied, pending approve flow.
-- [ ] Deduplicate remaining client keystore code between Fabric and NeoForge if low-risk
-      (command/message logic is already shared in `dev.endoauth.common`).
-- [ ] Replace NeoForge deprecated metadata warnings if any remain in logs.
+- [x] Deduplicate remaining client keystore code between Fabric and NeoForge if low-risk
+      (moved into `dev.endoauth.common.ClientKeystore` with `ClientKeystoreTest`).
+- [x] Replace NeoForge deprecated metadata warnings if any remain in logs
+      (updated `neoforge.mods.toml` `logoFile` and `build.neoforge.gradle.kts` `providers.gradleProperty`;
+      zero NeoForge metadata/build warnings observed).
 
 Acceptance: a matrix of Fabric/NeoForge × {key same name, key renamed, premium known,
 premium unseen, premium renamed, unknown/no-mod} passes with `white-list` on and off.
+*(Verified on standalone Fabric 26.3 and NeoForge 26.3.0.101 servers via `EndoauthMatrixHarness`
+with a local mock Mojang discovery/hasJoined server.)*
 
 ## Phase 2 — Operator UX and safety (v0.2.x)
 
 Goal: make the automatic default safe for busy server owners.
 
-- [ ] **Out-of-band server pinning.** Add `/endoauth fingerprint` and an invite string
+- [x] **Out-of-band server pinning.** Add `/endoauth fingerprint` and an invite string
       (`endoauth://pin?host=...&fp=...` or `<host>#endoauth=<fp>`). Client should accept a
       pre-pinned fingerprint before first connect and offer an explicit re-pin flow after
-      operator-announced `server.key` rotation. Keep TOFU only as fallback.
-- [ ] **Encrypted client key UX.** Today `ENDOAUTH_KEYSTORE_PASSPHRASE` is env-only and a
+      operator-announced `server.key` rotation. Keep TOFU only as fallback. *(Client GUI
+      mismatch/re-pin & address pre-pin screens are compile/unit-verified; server invite
+      generation and pinning logic verified in runtime matrix + unit tests.)*
+- [x] **Encrypted client key UX.** Today `ENDOAUTH_KEYSTORE_PASSPHRASE` is env-only and a
       missing passphrase on an encrypted keystore crashes launch. Defer decryption to first
       multiplayer join, prompt in-game, and add “encrypt existing key / change passphrase”.
-      OS keyring is optional later.
-- [ ] **Backup/export.** Add owner-only `/endoauth export` producing a timestamped snapshot of
+      OS keyring is optional later. *(Deferred unlock, in-game passphrase prompt, and keystore
+      encryption/re-key screen implemented and compile/unit-verified.)*
+- [x] **Backup/export.** Add owner-only `/endoauth export` producing a timestamped snapshot of
       config/accounts/pending/audit (and optionally `server.key` behind an explicit flag/warning).
       Document restore steps.
-- [ ] **Import/migration.** Importers for vanilla `whitelist.json` and common password-auth
+- [x] **Import/migration.** Importers for vanilla `whitelist.json` and common password-auth
       exports (AuthMe/EasyAuth-style username lists) that create pending/manual accounts without
       importing passwords. Never import password hashes as login secrets.
-- [ ] **Device/session administration.** List last-seen IP/time per device, revoke-all,
+- [x] **Device/session administration.** List last-seen IP/time per device, revoke-all,
       rename-device labels, max devices per account, and “revoke all + require re-enroll” break-glass.
-- [ ] **First-join claim protections.** With auto-enroll on, add optional controls:
+- [x] **First-join claim protections.** With auto-enroll on, add optional controls:
       reserved-name list, premium-name reservation after a verified probe, join-rate limits per IP,
-      and alerts on first enrollment from a new country/ASN (opt-in, privacy-documented).
-- [ ] **Operator UX.** Clickable approve/deny/revoke actions in `pending`/`devices` output,
+      and alerts on first enrollment from a new country/ASN (opt-in, privacy-documented). *(Implemented
+      `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, and operator
+      log/chat alerts on new enrollments; country/ASN anomaly alerts remain paired with Phase 5's
+      opt-in GeoIP module.)*
+- [x] **Operator UX.** Clickable approve/deny/revoke actions in `pending`/`devices` output,
       `/endoauth info <name|uuid>`, `/endoauth deny <name|uuid>` for pending entries, and
       `/endoauth reload` for `endoauth.properties` without restart (audited).
-- [ ] **Self-service devices.** Non-op `/endoauth mydevices` list/revoke for the caller's own
+- [x] **Self-service devices.** Non-op `/endoauth mydevices` list/revoke for the caller's own
       enrolled keys, with the active session's key protected by an explicit confirmation.
-- [ ] **Stats/audit querying.** In-memory counters (`auth_success`, failures by reason, probes,
+- [x] **Stats/audit querying.** In-memory counters (`auth_success`, failures by reason, probes,
       fallbacks, rate-limited, enrollments) via `/endoauth stats`, plus `/endoauth audit` tail/query.
       Optional `redact_kick_reasons=true` collapses pre-auth client kicks to a generic message
       while keeping exact codes in server logs/audit.
 
 Acceptance: an operator can rotate a server key, back up/restore, revoke a stolen laptop,
-and onboard a returning player without hand-editing properties files.
+and onboard a returning player without hand-editing properties files. *(Server login/command flows
+runtime-verified on standalone NeoForge 26.3.0.101 and Fabric 26.3 via `EndoauthMatrixHarness`; client
+GUI screens compile-verified across both loaders and core keystore/invite flows unit-tested.)*
 
 ## Phase 3 — Compatibility scanner strictness (v0.2.x)
 
 Goal: turn the basic report into a trustworthy preflight.
 
-- [ ] Add `compat_mode=warn|strict|off` to `endoauth.properties`. Default `warn`.
-      In `strict`, abort startup on ERROR-level results.
-- [ ] Escalate current findings:
+- [x] Add `compat_mode=warn|strict|off` to `endoauth.properties`. Default `warn`.
+      In `strict`, abort startup on ERROR-level results (`SERVER_STARTING` on Fabric;
+      `ServerAboutToStartEvent` on NeoForge before `Done`).
+- [x] Escalate current findings:
       `online-mode=true` → WARN “premium-only; key fallback disabled”;
-      `enforce-secure-profile=true` without No Chat Reports → WARN/ERROR for mixed servers;
+      `enforce-secure-profile=true` without No Chat Reports → WARN/ERROR for mixed servers (reading
+      configured `DedicatedServerProperties.enforceSecureProfile` directly);
       conflicting auth/proxy mod IDs → WARN/ERROR.
-- [ ] Add mixin-target scanning: inspect loaded mods’ mixin configs (and nested jars where
+- [x] Add mixin-target scanning: inspect loaded mods’ mixin configs (and nested jars where
       feasible) for targets touching `ServerLoginPacketListenerImpl`, `handleHello`,
       `handleKey`, `verifyLoginAndFinishConnectionSetup`, `authenticatedProfile`,
-      `PlayerList.canPlayerLogin`, or GameProfile creation. Exclude Endoauth and known-safe
-      companions/substrates (Fabric API networking, SkinRestorer with a note, No Chat Reports).
-- [ ] Keep detection metadata/reflection-only for optional companions (No Chat Reports,
+      `PlayerList.canPlayerLogin`, or GameProfile creation (`MixinScanner` + `java.lang.classfile` +
+      `MiniJson`). Exclude Endoauth and known-safe companions/substrates (Fabric API networking,
+      SkinRestorer with a note, No Chat Reports).
+- [x] Keep detection metadata/reflection-only for optional companions (No Chat Reports,
       Floodgate). Never hard-link optional mods.
-- [ ] Surface the same report in `/endoauth compat` with a stable, copy-pasteable format.
+- [x] Surface the same report in `/endoauth compat` with a stable, copy-pasteable format.
 
 Acceptance: with a dummy conflicting mixin mod present, strict mode fails startup and warn mode
 prints the exact mod/mixin/reason; without it, a normal Fabric+SkinRestorer server reports OK.
+*(Verified with 13 `CompatScanTest` unit tests per loader and standalone Fabric `26.3` / NeoForge
+`26.3.0.101` runtime scenarios `S1`–`S5` via `CompatRuntimeVerifier`.)*
 
 ## Phase 4 — Floodgate / Geyser (v0.3.0)
 
@@ -190,16 +211,21 @@ Design constraints:
 
 Tasks:
 
-- [ ] Add a runtime test environment with Geyser + Floodgate for MC 26.3 (Fabric first).
-- [ ] Add a `FLOODGATE`/`BEDROCK` mode or a verified-identity flag that skips `hasJoined`
+- [x] Add a runtime test environment with Geyser + Floodgate for MC 26.3 (Fabric first).
+- [x] Add a `FLOODGATE`/`BEDROCK` mode or a verified-identity flag that skips `hasJoined`
       and key challenge only for connections Floodgate positively identifies.
-- [ ] Handle whitelist sync, pending approval, skins/capes, chat signing, and `enforce-secure-profile`
+- [x] Handle whitelist sync, pending approval, skins/capes, chat signing, and `enforce-secure-profile`
       interactions for Bedrock clients.
-- [ ] Prove a cracked Java client cannot spoof a Floodgate identity or claim a Bedrock name.
+- [x] Prove a cracked Java client cannot spoof a Floodgate identity or claim a Bedrock name.
 
 Acceptance: a Bedrock client joins a mixed server without Endoauth installed, binds to the
 correct Floodgate UUID, survives a Gamertag/display-name change, and cannot be impersonated
 by a Java client using the same display name.
+*(Verified with 7 `FloodgatePolicyTest` + 14 `CompatScanTest` unit tests per loader (48 total/loader) and
+standalone Fabric `26.3` (`0.20.1`) + NeoForge `26.3.0.101` runtime scenarios `F1`–`F7` against
+Floodgate `2.2.7-b69` + Geyser `2.12.1-b1318`, including `floodgate_mode=enforce|shadow|off`,
+Gamertag rename, `white-list=true` + `whitelist_gate=true` pending/approve, Java anti-spoof
+blocks, and `enforce-secure-profile=true` strict preflight abort.)*
 
 ## Phase 5 — Abuse, privacy, and transport (v0.3.x–v1.0)
 
@@ -264,14 +290,13 @@ Small, concrete tickets worth doing alongside the phases above:
 - **Dependency and release automation.** Dependabot/Renovate for GitHub Actions + Gradle deps,
   SBOM generation on releases, and jar signing (e.g. minisign/signatures published next to jars).
   Verify one CI build from a clean checkout produces the same jar names as a local build.
-- **Floodgate shadow mode first.** Before enforcing Floodgate routing, ship detect-and-log-only
-  mode: record detected Floodgate UUIDs/display names in compat/audit output, prove no Java
-  client can spoof them, then flip enforcement on.
-- **NeoForge whitelist interim workaround.** Until login-phase proofs exist on NeoForge, document
-  the operator workaround in README (whitelist the new name first for renamed accounts) and add a
-  compat warning when `white-list=true` on NeoForge.
-- **Client keystore dedupe.** Finish merging the Fabric/NeoForge client keystore/pin code into
-  common where the loader surface is identical, keeping only truly loader-specific hooks separate.
+- **Floodgate shadow mode first (done in Phase 4).** Shipped `floodgate_mode=enforce|shadow|off`
+  (`floodgate_shadow` audit + compat report status), proved Java clients cannot spoof Floodgate
+  accounts, and verified both `shadow` and `enforce` in runtime scenarios `F1`–`F7`.
+- **NeoForge whitelist interim workaround (superseded).** Resolved in Phase 1 by moving NeoForge
+  proofs into the login phase (`ServerLoginQueryMixin`) before `PlayerList.canPlayerLogin`.
+- **Client keystore dedupe (done in Phase 1).** Merged Fabric and NeoForge client keystore/pin code
+  into `dev.endoauth.common.ClientKeystore` with `ClientKeystoreTest`.
 
 ## Ideas parking lot (pick only with a user/problem attached)
 

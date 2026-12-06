@@ -1,9 +1,9 @@
 package dev.endoauth.fabric;
 
 //? if fabric {
+import dev.endoauth.common.ClientKeystore;
 import dev.endoauth.common.Endoauth;
 import dev.endoauth.fabric.client.ClientHandshake;
-import dev.endoauth.fabric.client.ClientKeystore;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 

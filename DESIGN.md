@@ -40,14 +40,15 @@ Two layers, never conflated:
 2. **Profile UUID** — what goes in the Game Profile:
    - cracked players: the vanilla **offline UUID** derived from their first registered name
    - premium players: their **Mojang UUID** from `hasJoined`
+   - Floodgate (Bedrock) players: their canonical **Floodgate UUID** (`FloodgatePlayer.getCorrectUniqueId()`, or their linked Java Mojang UUID when Floodgate links them to a `PREMIUM` account), with their XUID persisted in `accounts.properties` (`xuid`)
 
 Rationale: keeping vanilla UUID semantics means inventories, claims, homes, permissions and SkinRestorer all keep working. A synthetic UUID in the profile would break every UUID-keyed mod. Our internal ID gives us name-change stability without touching other mods.
 
 Name changes: a cracked player identifies by key, not name. If the login name differs from the stored one, treat it as a rename — update the display name, emit an audit entry, **keep the profile UUID**. Store old names as aliases so old whitelist/ban entries still resolve. If a new player later claims an old name, they get a different profile UUID (we control it), so no data collision.
 
-Premium name changes are detected naturally: `hasJoined` returns the same UUID with a new name.
+Premium name changes are detected naturally: `hasJoined` returns the same UUID with a new name. Floodgate Bedrock Gamertag/display-name changes preserve the canonical Floodgate UUID and update the stored name and aliases similarly.
 
-Mode (`premium` | `key`) is locked at registration and only changed by an explicit, audited migration. Switching modes changes the profile UUID and therefore cannot be transparently remapped across third-party mods.
+Mode (`premium` | `key` | `floodgate`) is locked at registration and only changed by an explicit, audited migration. Switching modes changes the profile UUID and therefore cannot be transparently remapped across third-party mods.
 
 ## Approval modes
 
@@ -60,9 +61,9 @@ When gated, automated enrollment still needs an eligibility policy (single-use i
 
 ## Cracked path: credentials and handshake
 
-- Each **device** generates an Ed25519 keypair. Private key stays in a local keystore (`client.key`, encrypted with PBKDF2-HMAC-SHA256 + AES-GCM when `ENDOAUTH_KEYSTORE_PASSPHRASE` is set, with a plaintext fallback and warning otherwise), never transmitted.
-- Server stores only **public keys**, bound to an internal ID. Multiple public keys per account = multiple devices.
-- Server also holds a long-term Ed25519 identity key (`server.key`). In v1, clients use TOFU pinning per server address (`servers.properties`) with hard-fail on key change; shipping the server fingerprint out-of-band in enrollment/invite links is deferred.
+- Each **device** generates an Ed25519 keypair. Private key stays in a local keystore (`client.key`, encrypted with PBKDF2-HMAC-SHA256 + AES-GCM when `ENDOAUTH_KEYSTORE_PASSPHRASE` or an interactive passphrase is set, with deferred decryption to first multiplayer join, an in-game passphrase unlock screen, and an in-game keystore screen to encrypt an existing key or change its passphrase), never transmitted.
+- Server stores only **public keys**, bound to an internal ID along with per-device metadata (`label`, `lastIp`, `lastSeen`, `enrolledAt`). Multiple public keys per account = multiple devices.
+- Server also holds a long-term Ed25519 identity key (`server.key`). Operators can distribute out-of-band server pins via `/endoauth fingerprint [host]` (`endoauth://pin?host=...&fp=...` and `<host>#endoauth=<fp>`); clients accept pre-pinned `<host>#endoauth=<fp>` server addresses before connecting, display an explicit mismatch/re-pin confirmation screen if `server.key` changes, and keep TOFU pinning per server address (`servers.properties`) as fallback for unpinned hosts.
 - Login:
   1. server sends a challenge: random nonce + server ID + server identity key + timestamp
   2. client verifies the server signature against its pinned fingerprint
@@ -75,17 +76,17 @@ When gated, automated enrollment still needs an eligibility policy (single-use i
 The enrollment boundary is the security root — treat it as the most sensitive code:
 
 - new device generates a keypair locally on first launch
-- with `auto_enroll=true` and `whitelist_gate=false` (the v1 defaults), the first key device for an unclaimed name enrolls automatically; when `whitelist_gate=true`, the name must already be on the vanilla whitelist (when `white-list=true`) or pre-authorized via `/endoauth authorize`
-- once an account has an enrolled key, additional unknown keys are rejected (`unknown_key`) until an operator clears keys (`/endoauth reset <name>`)
+- with `auto_enroll=true` and `whitelist_gate=false` (the v1 defaults), the first key device for an unclaimed name enrolls automatically (subject to `reserved_names`, `reserve_probed_premium_names`, and `max_enrollments_per_ip_per_hour`); when `whitelist_gate=true`, the name must already be on the vanilla whitelist (when `white-list=true`) or pre-authorized via `/endoauth authorize`
+- once an account has an enrolled key, additional unknown keys are rejected (`unknown_key`) unless the operator enables `/endoauth devices <name> allow-enroll` (respecting `max_devices_per_account`) or clears keys via `/endoauth revoke-all <name>` / `/endoauth reset <name>`
 - every add/revoke writes an audit entry
 
 ### Device management
 
-`/endoauth devices <name>` and `/endoauth revoke <name> <index>` — revoking one device does not affect the others. Private keys are never copied between machines.
+`/endoauth devices <name>` (including labels, `allow-enroll`, clickable `[Revoke]`), `/endoauth revoke <name> <index>`, `/endoauth revoke-all <name>`, `/endoauth info <target>`, and non-op `/endoauth mydevices [label|revoke <index> [confirm]]` — revoking one device does not affect the others. Private keys are never copied between machines.
 
 ## Premium path
 
-Implemented on Fabric:
+Implemented on Fabric and NeoForge:
 
 - Known `KEY` accounts (matched by current name) skip vanilla auth and use the Ed25519 challenge.
 - Known `PREMIUM` accounts and unknown names are forced through vanilla `State.KEY` as a premium probe.
@@ -141,17 +142,19 @@ Implemented direction:
   premium UUID, lock/migrate the mode explicitly, audit it, and invalidate the key path. A failed
   premium probe may fall back to the key challenge only when the name is not reserved by a verified
   premium UUID/account.
-- Remaining: NeoForge premium-probe parity/runtime test (basic key login and renamed fallback are tested on NeoForge), and optional `compat.mode=strict` fail-closed enforcement if desired later.
+- Remaining: optional `compat.mode=strict` fail-closed enforcement if desired later (NeoForge login-phase
+  custom query + premium-probe parity is implemented and verified against `white-list` on and off).
 
 ## Storage
 
 - `config/` (explicit `.properties` / line-oriented text files instead of Java `ObjectInputStream` serialization):
-  - config: `endoauth.properties` (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`)
-  - accounts: `accounts.properties` (internal ID, mode, current name, aliases, profile UUID, public keys)
-  - pending premium approvals: `pending.properties` (verified Mojang UUID, name, IP, timestamp)
-  - audit log: `audit.log` (tab-separated timestamp, actor, action, target, detail)
+  - config: `endoauth.properties` (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`, `max_devices_per_account`, `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, `redact_kick_reasons`, `server_host`, `compat_mode`, `floodgate_mode`)
+  - accounts: `accounts.properties` (internal ID, mode, current name, aliases, profile UUID, `xuid` for Floodgate accounts, `allowNextDeviceEnroll`, public keys + per-device `label`, `lastIp`, `lastSeen`, `enrolledAt`)
+  - pending identity approvals: `pending.properties` (verified Mojang or Floodgate UUID, name, IP, timestamp, `mode`, `xuid`)
+  - audit log: `audit.log` (tab-separated timestamp, actor, action, target, detail with tab/newline escaping)
+  - exports & imports: `exports/endoauth-backup-*.zip` (`/endoauth export [include-key]`) and `imports/<filename>` (`/endoauth import usernames <filename>`)
   - server identity keypair: `server.key` (generated on first run)
-  - client keystore & pins: `client.key` (encrypted with `ENDOAUTH_KEYSTORE_PASSPHRASE` when set), `client.pub`, `servers.properties`
+  - client keystore & pins: `client.key` (PBKDF2 + AES-GCM encrypted when protected via `ENDOAUTH_KEYSTORE_PASSPHRASE` or in-game passphrase UX), `client.pub`, `servers.properties`
   - replay nonces: in-memory `ReplayCache` with expiry (not persisted across restarts)
 
 ## Protocol
@@ -194,25 +197,28 @@ Distinct kick messages are a requirement, not polish.
   automatic first-device enrollment, renamed-key fallback, repeat key login, in-game join,
   whitelist auto-sync, premium pending approval, and premium auto-bind with the gate off.
 
+- Floodgate/Geyser Bedrock verification (`FloodgateBridge`, `FloodgatePolicy`, `PremiumLoginMixin`,
+  `ServerHandshake`): verifies Bedrock connections via Floodgate's Netty channel attribute
+  cross-checked against `FloodgateApi.getInstance().getPlayer(...)` (reflection-only, zero
+  compile-time dependency), binds `FLOODGATE` accounts by canonical Floodgate UUID + persisted
+  `xuid`, skips `hasJoined` and Ed25519 queries only for verified connections (with
+  `floodgate_mode=enforce|shadow|off`), blocks Java `handleHello` attempts on bound or pending
+  Bedrock usernames, and escalates `enforce-secure-profile=true` + Floodgate without No Chat Reports.
+
 ## Deferred
 
 - Out-of-band server fingerprint in invite links (v1 uses TOFU pinning with hard-fail on change).
 - AEAD transport layer: ephemeral X25519 + HKDF-SHA256 → AES-GCM / ChaCha20-Poly1305. Protects gameplay from network observers, **not** from the server. Not E2E between players.
 - Player-to-player encrypted chat: possible with our public-key directory, but destroys chat moderation and breaks every chat-inspecting mod.
 - Proxy support, post-quantum hybrid, metrics, honeypots, shadow-ban, multi-version matrix, signed releases.
-- Full Floodgate/Geyser identity routing (compat scan detects Floodgate presence; Bedrock-specific
-  verified-UUID handling still needs a Floodgate runtime test).
-- NeoForge renamed-key login with the vanilla whitelist enabled: NeoForge runs the key proof in the
-  configuration phase after vanilla `canPlayerLogin`, so a renamed account may need the new name
-  whitelisted there first. Fabric does not have this limitation.
 
 ## Resolved: login phase timing
 
-**The core assumption holds on Fabric 26.3.** Fabric API's own
-`net.fabricmc.fabric.mixin.networking.ServerLoginPacketListenerImplMixin` `@Redirect`s the call to
-`verifyLoginAndFinishConnectionSetup` inside `tick` and only invokes it when `addon.queryTick()` reports that
-all login queries have completed. Our login-channel handshake therefore finishes **before** vanilla finalizes
-the profile, so we can set `authenticatedProfile` and the stable profile UUID before SkinRestorer reads it.
+Both **Fabric 26.3** and **NeoForge 26.3** run Endoauth's custom query handshake in the **login phase**
+before vanilla finalizes `verifyLoginAndFinishConnectionSetup` (Fabric via Fabric API's `queryTick()`
+redirect; NeoForge via `ServerLoginQueryMixin`, `ClientLoginQueryMixin`, and the custom query payload
+mixins). Consequently, both loaders apply `authenticatedProfile` (stable UUID + current name) and
+sync the vanilla whitelist before `PlayerList.canPlayerLogin` (and before SkinRestorer priority `1100`).
 
 Targets verified against the 26.3 merged Minecraft jar:
 - `private GameProfile authenticatedProfile`
