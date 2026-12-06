@@ -1,44 +1,77 @@
-<img src="assets/icon.png" width="64" height="64" alt="">
+<div align="center">
+  <img src="assets/icon.png" width="88" height="88" alt="CobbleAuth logo">
+  <h1>CobbleAuth</h1>
+  <p>
+    <strong>Seamless, passwordless authentication for offline, Bedrock, and mixed Minecraft servers.</strong><br>
+    No <code>/login</code> commands. No shared passwords. Just join and play.
+  </p>
+  <p>
+    <a href="https://github.com/0kogg/CobbleAuth/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/0kogg/CobbleAuth/build.yml?branch=main&style=flat-square" alt="Build"></a>
+    <img src="https://img.shields.io/badge/Minecraft-26.3-62B47A?style=flat-square" alt="Minecraft 26.3">
+    <img src="https://img.shields.io/badge/Loaders-Fabric%20%7C%20NeoForge-38BDF8?style=flat-square" alt="Fabric and NeoForge">
+    <img src="https://img.shields.io/badge/Java-25+-ED8B00?style=flat-square" alt="Java 25+">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-slate?style=flat-square" alt="MIT License"></a>
+  </p>
+</div>
 
-# CobbleAuth
+---
 
-Passwordless Ed25519 + Mojang + Floodgate authentication for **Minecraft 26.3** (Fabric & NeoForge).
-*(Formerly Endoauth; existing `endoauth.properties` and pin invites migrate automatically.)*
+## Why CobbleAuth?
 
-- **Spec & Wire Protocol:** [DESIGN.md](DESIGN.md) · [docs/PROTOCOL.md](docs/PROTOCOL.md)
-- **Security & Ops:** [SECURITY.md](SECURITY.md) · [RELEASE.md](RELEASE.md)
-- **Development:** [CONTRIBUTING.md](CONTRIBUTING.md) · [ROADMAP.md](ROADMAP.md)
+Running an `online-mode=false` server normally lets anyone impersonate another player just by typing their username. Traditional auth plugins fix this with `/register` and `/login` chat passwords — which are annoying to type and easy to leak.
 
-## Features
+**CobbleAuth verifies players automatically during login:**
 
-- **Cracked / offline accounts:** Per-device Ed25519 keys (`client.key` stays on the player's machine, optional passphrase encryption in-game or via `COBBLEAUTH_KEYSTORE_PASSPHRASE`). No `/login` passwords.
-- **Modless premium support:** Unknown names probe Mojang `hasJoined` first, bind by verified Mojang UUID, and fall back to the key challenge for non-premium players.
-- **Bedrock (Geyser + Floodgate):** Verified via Floodgate's channel/API, preserves UUIDs across Gamertag changes, and blocks Java impersonation.
-- **Server pinning & protections:** Out-of-band invites (`cobbleauth://pin?...`, `<host>#cobbleauth=...`), explicit key-change confirmation, IP/subnet/account rate limits, and `/cobbleauth reclaim` for squatted names.
-- **Ops & optional extras:** Compatibility/mixin preflight (`/cobbleauth compat`), backup zip export/import, Prometheus metrics, webhooks, and opt-in `X25519` + `AES-256-GCM` link encryption.
+| Player type | Client mod needed? | How they sign in |
+| --- | :---: | --- |
+| **Mojang / Premium** | No | Verified automatically against Mojang's session server |
+| **Offline / Cracked** | Yes *(CobbleAuth)* | Signed automatically with a private key stored on their device |
+| **Bedrock (Geyser + Floodgate)** | No | Verified through Floodgate — Java clients can't spoof Bedrock names |
 
-## Server setup
+- **Keeps inventories & skins safe:** UUIDs stay consistent even if a player changes their username.
+- **No passwords stored anywhere:** Servers only store public keys; optional passphrases lock your local key file (`client.key`) in-game.
+- **Built-in server pinning:** Share invite links (`/cobbleauth fingerprint`) so players know they're connecting to the real server.
 
-In `server.properties` (mixed offline/premium or Floodgate servers):
+---
 
-```properties
-online-mode=false
-enforce-secure-profile=false
-```
+## Quick Start
 
-Defaults are generated in `config/cobbleauth.properties` (`auto_enroll=true`, `whitelist_gate=false`, `compat_mode=warn`, `floodgate_mode=enforce`).
+### For Server Owners
 
-## Commands
+1. Drop the **CobbleAuth** jar (`fabric` or `neoforge`) into your server's `mods/` folder.
+2. Set these two lines in `server.properties`:
+   ```properties
+   online-mode=false
+   enforce-secure-profile=false
+   ```
+3. Start the server! By default, first-time players enroll automatically (`auto_enroll=true`), or you can enable `whitelist_gate=true` in `config/cobbleauth.properties` to require approval.
 
-- **Players:** `/cobbleauth mydevices`, `mydevices label <index> <label>`, `mydevices revoke <index> [confirm]`
-- **Operators:** `/cobbleauth authorize|unauthorize|reset|list|info`, `pending|approve|deny|reclaim`, `devices|revoke|revoke-all`, `fingerprint [host]`, `compat`, `stats|metrics|audit`, `export [include-key]`, `import whitelist|usernames`, `reload`
+> [!TIP]
+> Running into chat-signing issues on mixed servers? [No Chat Reports](https://modrinth.com/mod/no-chat-reports) is a great optional companion.
 
-## Data files
+### For Offline / Cracked Players
 
-- **Server (`config/`):** `server.key` *(keep secret)*, `accounts.properties`, `pending.properties`, `cobbleauth.properties`, `audit.log`, `backups/`, `exports/`
-- **Client (`config/`):** `client.key` *(keep secret)*, `client.pub`, `servers.properties`
+1. Install **CobbleAuth** on your client (Fabric or NeoForge).
+2. Join the server — your device key is created and enrolled automatically.
+3. Click the **CobbleAuth** button on the Multiplayer screen anytime to add a passphrase or manage server pins.
 
-## Build
+---
+
+## Common Commands
+
+| Command | Who | What it does |
+| --- | --- | --- |
+| `/cobbleauth mydevices` | Players | View, label, or revoke your own enrolled devices |
+| `/cobbleauth list` · `info <player>` | Ops | Inspect accounts, UUIDs, and aliases |
+| `/cobbleauth pending` · `approve` · `deny` | Ops | Manage pending players (with clickable chat buttons) |
+| `/cobbleauth reclaim <name>` | Ops | Return a squatted username to its verified Mojang owner |
+| `/cobbleauth fingerprint [host]` | Ops | Generate an out-of-band server pin invite |
+| `/cobbleauth compat` | Ops | Check for conflicting auth mods or server settings |
+| `/cobbleauth export` · `reload` | Ops | Create a backup zip or hot-reload `cobbleauth.properties` |
+
+---
+
+## Building from Source
 
 Requires **JDK 25**:
 
@@ -46,4 +79,12 @@ Requires **JDK 25**:
 ./gradlew build
 ```
 
-Jars are written to `versions/26.3-fabric/build/libs/` and `versions/26.3-neoforge/build/libs/`.
+Built jars are output to `versions/26.3-fabric/build/libs/` and `versions/26.3-neoforge/build/libs/`.
+
+---
+
+## Documentation
+
+- [Design & Threat Model](DESIGN.md) · [Security Policy](SECURITY.md)
+- [Wire Protocol Spec](docs/PROTOCOL.md) · [Release Guide](RELEASE.md)
+- [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
