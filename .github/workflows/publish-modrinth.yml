@@ -1,0 +1,58 @@
+name: Publish to Modrinth
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  publish-modrinth:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Modrinth configuration
+        id: check
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
+        run: |
+          if [ -n "${MODRINTH_TOKEN:-}" ] && [ -n "${MODRINTH_PROJECT_ID:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "MODRINTH_TOKEN or MODRINTH_PROJECT_ID not configured; skipping Modrinth publish."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.enabled == 'true'
+
+      - name: Set up JDK 25
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      - name: Build jars
+        if: steps.check.outputs.enabled == 'true'
+        run: ./gradlew build --no-daemon
+
+      - name: Publish Fabric & NeoForge jars to Modrinth
+        if: steps.check.outputs.enabled == 'true'
+        uses: Kir-Antipov/mc-publish@v3
+        with:
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          files: |
+            versions/*/build/libs/cobbleauth-*.jar
+            !versions/*/build/libs/*-sources.jar
+            !versions/*/build/libs/*-dev.jar
+            !versions/*/build/libs/*-javadoc.jar
+          loaders: |
+            fabric
+            neoforge
+          game-versions: |
+            26.3
+          dependencies: |
+            fabric-api|required{projects:modrinth}(fabric)
+            nochatreports|optional{projects:modrinth}

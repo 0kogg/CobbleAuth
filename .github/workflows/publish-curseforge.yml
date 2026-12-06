@@ -1,0 +1,59 @@
+name: Publish to CurseForge
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  publish-curseforge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check CurseForge configuration
+        id: check
+        env:
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+        run: |
+          if [ -n "${CURSEFORGE_TOKEN:-}" ] && [ -n "${CURSEFORGE_PROJECT_ID:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "CURSEFORGE_TOKEN or CURSEFORGE_PROJECT_ID not configured; skipping CurseForge publish."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.enabled == 'true'
+
+      - name: Set up JDK 25
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      - name: Build jars
+        if: steps.check.outputs.enabled == 'true'
+        run: ./gradlew build --no-daemon
+
+      - name: Publish Fabric & NeoForge jars to CurseForge
+        if: steps.check.outputs.enabled == 'true'
+        uses: Kir-Antipov/mc-publish@v3
+        with:
+          curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: |
+            versions/*/build/libs/cobbleauth-*.jar
+            !versions/*/build/libs/*-sources.jar
+            !versions/*/build/libs/*-dev.jar
+            !versions/*/build/libs/*-javadoc.jar
+          loaders: |
+            fabric
+            neoforge
+          game-versions: |
+            26.3
+          java-versions: |
+            Java 25
+          dependencies: |
+            fabric-api|required{projects:curseforge}(fabric)

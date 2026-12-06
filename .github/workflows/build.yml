@@ -42,7 +42,6 @@ jobs:
           (cd dist && sha256sum *.jar > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
 
-          # Generate minimal SPDX 2.3 JSON SBOM for release artifacts
           FABRIC_JAR=$(basename dist/cobbleauth-fabric-*.jar)
           NEOFORGE_JAR=$(basename dist/cobbleauth-neoforge-*.jar)
           FABRIC_SHA=$(sha256sum "dist/$FABRIC_JAR" | awk '{print $1}')
@@ -53,7 +52,7 @@ jobs:
             "spdxVersion": "SPDX-2.3",
             "dataLicense": "CC0-1.0",
             "SPDXID": "SPDXRef-DOCUMENT",
-            "name": "CobbleAuth-${{ github.ref_name }}",
+            "name": "CobbleAuth-${{ github.sha }}",
             "documentNamespace": "https://github.com/0kogg/CobbleAuth/spdx/${{ github.sha }}",
             "creationInfo": {
               "created": "${CREATED_UTC}",
@@ -79,17 +78,20 @@ jobs:
           EOF
 
       - name: Sign release artifacts (optional minisign)
-        if: env.MINISIGN_SECRET_KEY != ''
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
         run: |
-          echo "Minisign signing hook ready when MINISIGN_SECRET_KEY is configured."
+          if [ -z "${MINISIGN_SECRET_KEY:-}" ]; then
+            echo "MINISIGN_SECRET_KEY not set; skipping signature step."
+            exit 0
+          fi
+          echo "Minisign signing hook ready."
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cobbleauth-${{ github.ref_name }}
+          name: cobbleauth-dist-${{ github.sha }}
           path: dist/*
           if-no-files-found: error
 
@@ -101,27 +103,8 @@ jobs:
 
   docker-matrix:
     runs-on: ubuntu-latest
-    if: github.event_name == 'release' || github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'release') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     steps:
       - uses: actions/checkout@v4
       - name: Verify Docker build environment
         run: docker build -f docker/Dockerfile -t cobbleauth-ci .
-
-  publish:
-    needs: build
-    if: github.event_name == 'release' && (env.MODRINTH_TOKEN != '' || env.CURSEFORGE_TOKEN != '')
-    runs-on: ubuntu-latest
-    env:
-      MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-      CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
-    steps:
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: cobbleauth-${{ github.ref_name }}
-          path: dist
-
-      - name: Publish jars (when tokens configured)
-        run: |
-          ls -la dist/
-          echo "Ready to publish cobbleauth jars via Modrinth/CurseForge APIs."
