@@ -295,4 +295,26 @@ class Phase5And6Test {
         assertTrue(Verifier.kickText("requires_mod").contains("CobbleAuth mod required"));
         Localization.load(cfg, "en_us");
     }
+
+    @Test
+    void updateCheckerComparesVersionsAndParsesReleasePayloads() {
+        assertTrue(UpdateChecker.compareVersions("v1.0.1", "1.0.0") > 0);
+        assertTrue(UpdateChecker.compareVersions("v1.10.0+26.3", "1.2.0") > 0);
+        assertTrue(UpdateChecker.compareVersions("1.0.1", "1.0.1-rc1") > 0);
+        assertEquals(0, UpdateChecker.compareVersions("v1.0.0+26.3", "1.0.0"));
+        assertTrue(UpdateChecker.compareVersions("0.9.9", "1.0.0") < 0);
+
+        UpdateChecker checker = new UpdateChecker();
+        checker.setTransportForTest(uri -> new UpdateChecker.Response(
+                200,
+                "{\"tag_name\":\"v1.2.0\",\"html_url\":\"https://github.com/0kogg/CobbleAuth/releases/tag/v1.2.0\"}"));
+        UpdateChecker.UpdateInfo avail = checker.checkBlocking();
+        assertEquals(UpdateChecker.State.UPDATE_AVAILABLE, avail.state());
+        assertEquals("v1.2.0", avail.latestVersion());
+        assertEquals("https://github.com/0kogg/CobbleAuth/releases/tag/v1.2.0", avail.releaseUrl());
+
+        checker.setTransportForTest(uri -> new UpdateChecker.Response(404, "{}"));
+        UpdateChecker.UpdateInfo none = checker.checkBlocking();
+        assertEquals(UpdateChecker.State.UP_TO_DATE, none.state());
+    }
 }

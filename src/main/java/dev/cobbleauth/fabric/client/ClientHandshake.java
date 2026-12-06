@@ -2,6 +2,7 @@ package dev.cobbleauth.fabric.client;
 
 //? if fabric {
 import dev.cobbleauth.client.CobbleAuthPinMismatchScreen;
+import dev.cobbleauth.client.ScreenCompat;
 import dev.cobbleauth.common.ClientHandshakeLogic;
 import dev.cobbleauth.common.CobbleAuth;
 import dev.cobbleauth.common.HandshakeWire;
@@ -115,7 +116,7 @@ public final class ClientHandshake {
                             currentServer,
                             false,
                             null);
-            client.gui.setScreen(new CobbleAuthPinMismatchScreen(
+            ScreenCompat.setScreen(client, new CobbleAuthPinMismatchScreen(
                     fallbackParent, pinKey, expected, received, reconnect));
         });
     }

@@ -2,6 +2,7 @@ package dev.cobbleauth.mixin.client;
 
 import dev.cobbleauth.client.CobbleAuthPassphraseScreen;
 import dev.cobbleauth.client.CobbleAuthPinMismatchScreen;
+import dev.cobbleauth.client.ScreenCompat;
 import dev.cobbleauth.common.ClientKeystore;
 import dev.cobbleauth.common.InvitePin;
 import java.util.Optional;
@@ -42,7 +43,7 @@ public abstract class ConnectScreenMixin {
                         ClientKeystore.prePin(invite.normalizedPinKey(), invite.fingerprint());
                 if (pinResult == ClientKeystore.PrePinResult.MISMATCH) {
                     String expected = ClientKeystore.getPin(invite.normalizedPinKey());
-                    minecraft.gui.setScreen(new CobbleAuthPinMismatchScreen(
+                    ScreenCompat.setScreen(minecraft, new CobbleAuthPinMismatchScreen(
                             parent,
                             invite.normalizedPinKey(),
                             expected,
@@ -63,7 +64,7 @@ public abstract class ConnectScreenMixin {
 
         if (ClientKeystore.isLocked()) {
             final ServerData nextData = effectiveData;
-            minecraft.gui.setScreen(new CobbleAuthPassphraseScreen(
+            ScreenCompat.setScreen(minecraft, new CobbleAuthPassphraseScreen(
                     parent,
                     () -> ConnectScreen.startConnecting(
                             parent, minecraft, address, nextData, isQuickPlay, transferState)));

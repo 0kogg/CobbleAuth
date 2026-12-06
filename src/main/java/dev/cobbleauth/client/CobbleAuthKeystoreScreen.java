@@ -1,7 +1,9 @@
 package dev.cobbleauth.client;
 
 import dev.cobbleauth.common.ClientKeystore;
+import dev.cobbleauth.common.CobbleAuth;
 import dev.cobbleauth.common.InvitePin;
+import dev.cobbleauth.common.UpdateChecker;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.util.Optional;
@@ -95,9 +97,7 @@ public final class CobbleAuthKeystoreScreen extends Screen {
         try {
             ClientKeystore.unlock(this.oldPassBox.getValue().toCharArray());
             setStatus("Keystore unlocked.", 0xFF55FF55);
-            if (this.minecraft != null) {
-                this.minecraft.gui.setScreen(new CobbleAuthKeystoreScreen(this.parent));
-            }
+            ScreenCompat.setScreen(this.minecraft, new CobbleAuthKeystoreScreen(this.parent));
         } catch (GeneralSecurityException e) {
             setStatus("Incorrect passphrase.", 0xFFFF5555);
         }
@@ -121,9 +121,7 @@ public final class CobbleAuthKeystoreScreen extends Screen {
             } else {
                 ClientKeystore.encryptKey(next.toCharArray());
                 setStatus("Client key encrypted on disk.", 0xFF55FF55);
-                if (this.minecraft != null) {
-                    this.minecraft.gui.setScreen(new CobbleAuthKeystoreScreen(this.parent));
-                }
+                ScreenCompat.setScreen(this.minecraft, new CobbleAuthKeystoreScreen(this.parent));
             }
         } catch (GeneralSecurityException | IOException | IllegalStateException e) {
             setStatus("Failed: " + e.getMessage(), 0xFFFF5555);
@@ -146,18 +144,12 @@ public final class CobbleAuthKeystoreScreen extends Screen {
                     0xFF55FF55);
             case MISMATCH -> {
                 String expected = ClientKeystore.getPin(invite.normalizedPinKey());
-                if (this.minecraft != null) {
-                    this.minecraft.gui.setScreen(new CobbleAuthPinMismatchScreen(
-                            this,
-                            invite.normalizedPinKey(),
-                            expected,
-                            invite.fingerprint(),
-                            () -> {
-                                if (this.minecraft != null) {
-                                    this.minecraft.gui.setScreen(this);
-                                }
-                            }));
-                }
+                ScreenCompat.setScreen(this.minecraft, new CobbleAuthPinMismatchScreen(
+                        this,
+                        invite.normalizedPinKey(),
+                        expected,
+                        invite.fingerprint(),
+                        () -> ScreenCompat.setScreen(this.minecraft, this)));
             }
         }
     }
@@ -169,9 +161,7 @@ public final class CobbleAuthKeystoreScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (this.minecraft != null) {
-            this.minecraft.gui.setScreen(this.parent);
-        }
+        ScreenCompat.setScreen(this.minecraft, this.parent);
     }
 
     @Override
@@ -185,6 +175,13 @@ public final class CobbleAuthKeystoreScreen extends Screen {
         graphics.centeredText(this.font,
                 Component.literal("Device FP: " + ClientKeystore.publicKeyFingerprint() + " | " + state),
                 centerX, 28, 0xFFAAAAAA);
+        UpdateChecker.UpdateInfo updateInfo = CobbleAuth.updateChecker().latestInfo();
+        if (updateInfo.state() == UpdateChecker.State.UPDATE_AVAILABLE) {
+            graphics.centeredText(this.font,
+                    Component.literal("Update available: " + updateInfo.latestVersion()
+                            + " (running " + updateInfo.currentVersion() + ")"),
+                    centerX, 38, 0xFFFFD166);
+        }
         if (!this.statusText.getString().isEmpty()) {
             graphics.centeredText(this.font, this.statusText, centerX, this.height - 20, this.statusColor);
         }

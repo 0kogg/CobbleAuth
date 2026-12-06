@@ -23,7 +23,8 @@ stonecutter {
             }
         }
 
-        // v1 target only. Widen the matrix once the Fabric path is solid.
+        match("26.1.2", "fabric", "neoforge")
+        match("26.2", "fabric", "neoforge")
         match("26.3", "fabric", "neoforge")
         vcsVersion = "26.3-fabric"
     }

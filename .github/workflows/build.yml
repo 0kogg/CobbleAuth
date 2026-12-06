@@ -36,17 +36,31 @@ jobs:
             cp "$jar" dist/
           done
           ls -la dist/
-          test -f dist/cobbleauth-fabric-*.jar
-          test -f dist/cobbleauth-neoforge-*.jar
-          test "$(ls -1 dist/*.jar | wc -l)" -eq 2
+          test -f dist/cobbleauth-fabric-1.0.0+26.1.2.jar || test -f dist/cobbleauth-fabric-*+26.1.2.jar
+          test -f dist/cobbleauth-fabric-*+26.2.jar
+          test -f dist/cobbleauth-fabric-*+26.3.jar
+          test -f dist/cobbleauth-neoforge-*+26.1.2.jar
+          test -f dist/cobbleauth-neoforge-*+26.2.jar
+          test -f dist/cobbleauth-neoforge-*+26.3.jar
+          test "$(ls -1 dist/*.jar | wc -l)" -eq 6
           (cd dist && sha256sum *.jar > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
 
-          FABRIC_JAR=$(basename dist/cobbleauth-fabric-*.jar)
-          NEOFORGE_JAR=$(basename dist/cobbleauth-neoforge-*.jar)
-          FABRIC_SHA=$(sha256sum "dist/$FABRIC_JAR" | awk '{print $1}')
-          NEOFORGE_SHA=$(sha256sum "dist/$NEOFORGE_JAR" | awk '{print $1}')
           CREATED_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          PACKAGES_JSON=""
+          FIRST=1
+          for jar_path in dist/*.jar; do
+            JAR_NAME=$(basename "$jar_path")
+            JAR_SHA=$(sha256sum "$jar_path" | awk '{print $1}')
+            SPDX_ID=$(echo "$JAR_NAME" | tr -c 'A-Za-z0-9.-' '-')
+            ENTRY="{\"name\":\"${JAR_NAME}\",\"SPDXID\":\"SPDXRef-${SPDX_ID}\",\"downloadLocation\":\"https://github.com/0kogg/CobbleAuth/releases\",\"licenseConcluded\":\"MIT\",\"checksums\":[{\"algorithm\":\"SHA256\",\"checksumValue\":\"${JAR_SHA}\"}]}"
+            if [ "$FIRST" -eq 1 ]; then
+              PACKAGES_JSON="$ENTRY"
+              FIRST=0
+            else
+              PACKAGES_JSON="${PACKAGES_JSON},${ENTRY}"
+            fi
+          done
           cat > dist/SBOM.spdx.json <<EOF
           {
             "spdxVersion": "SPDX-2.3",
@@ -58,22 +72,7 @@ jobs:
               "created": "${CREATED_UTC}",
               "creators": ["Tool: GitHub-Actions-CobbleAuth"]
             },
-            "packages": [
-              {
-                "name": "${FABRIC_JAR}",
-                "SPDXID": "SPDXRef-Package-Fabric",
-                "downloadLocation": "https://github.com/0kogg/CobbleAuth/releases",
-                "licenseConcluded": "MIT",
-                "checksums": [{ "algorithm": "SHA256", "checksumValue": "${FABRIC_SHA}" }]
-              },
-              {
-                "name": "${NEOFORGE_JAR}",
-                "SPDXID": "SPDXRef-Package-NeoForge",
-                "downloadLocation": "https://github.com/0kogg/CobbleAuth/releases",
-                "licenseConcluded": "MIT",
-                "checksums": [{ "algorithm": "SHA256", "checksumValue": "${NEOFORGE_SHA}" }]
-              }
-            ]
+            "packages": [${PACKAGES_JSON}]
           }
           EOF
 

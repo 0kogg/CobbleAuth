@@ -2,6 +2,7 @@ package dev.cobbleauth.neoforge.client;
 
 //? if neoforge {
 /*import dev.cobbleauth.client.CobbleAuthPinMismatchScreen;
+import dev.cobbleauth.client.ScreenCompat;
 import dev.cobbleauth.common.ClientHandshakeLogic;
 import dev.cobbleauth.common.ClientKeystore;
 import dev.cobbleauth.common.CobbleAuth;
@@ -45,6 +46,7 @@ public final class ClientHandshake {
 
     private static void onClientSetup(FMLClientSetupEvent event) {
         ClientKeystore.init(FMLPaths.CONFIGDIR.get());
+        CobbleAuth.scheduleStartupUpdateCheck();
         CobbleAuth.LOGGER.log(System.Logger.Level.INFO, "NeoForge client adapter initialized");
     }
 
@@ -115,7 +117,7 @@ public final class ClientHandshake {
                                 effectiveData,
                                 false,
                                 null);
-                minecraft.gui.setScreen(new CobbleAuthPinMismatchScreen(
+                ScreenCompat.setScreen(minecraft, new CobbleAuthPinMismatchScreen(
                         fallbackParent, outcome.pinKey(), outcome.expectedPin(), outcome.receivedPin(), reconnect));
             }
             return;

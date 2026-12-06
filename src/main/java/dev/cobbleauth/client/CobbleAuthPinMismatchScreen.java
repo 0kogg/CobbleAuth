@@ -53,9 +53,7 @@ public final class CobbleAuthPinMismatchScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (this.minecraft != null) {
-            this.minecraft.gui.setScreen(this.parent);
-        }
+        ScreenCompat.setScreen(this.minecraft, this.parent);
     }
 
     @Override

@@ -7,7 +7,7 @@
   </p>
   <p>
     <a href="https://github.com/0kogg/CobbleAuth/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/0kogg/CobbleAuth/build.yml?branch=main&style=flat-square" alt="Build"></a>
-    <img src="https://img.shields.io/badge/Minecraft-26.3-62B47A?style=flat-square" alt="Minecraft 26.3">
+    <img src="https://img.shields.io/badge/Minecraft-26.1%20--%2026.3-62B47A?style=flat-square" alt="Minecraft 26.1 - 26.3">
     <img src="https://img.shields.io/badge/Loaders-Fabric%20%7C%20NeoForge-38BDF8?style=flat-square" alt="Fabric and NeoForge">
     <img src="https://img.shields.io/badge/Java-25+-ED8B00?style=flat-square" alt="Java 25+">
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-slate?style=flat-square" alt="MIT License"></a>
@@ -67,7 +67,7 @@ Running an `online-mode=false` server normally lets anyone impersonate another p
 | `/cobbleauth reclaim <name>` | Ops | Return a squatted username to its verified Mojang owner |
 | `/cobbleauth fingerprint [host]` | Ops | Generate an out-of-band server pin invite |
 | `/cobbleauth compat` | Ops | Check for conflicting auth mods or server settings |
-| `/cobbleauth export` · `reload` | Ops | Create a backup zip or hot-reload `cobbleauth.properties` |
+| `/cobbleauth export` · `reload` · `update` | Ops | Create a backup zip, hot-reload config, or check for updates |
 
 ---
 
@@ -79,7 +79,7 @@ Requires **JDK 25**:
 ./gradlew build
 ```
 
-Built jars are output to `versions/26.3-fabric/build/libs/` and `versions/26.3-neoforge/build/libs/`.
+Built jars are output to `versions/<mc>-<loader>/build/libs/` (`26.1.2`, `26.2`, and `26.3` for Fabric and NeoForge).
 
 ---
 

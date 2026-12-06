@@ -13,10 +13,10 @@ GitHub Releases attach runnable mod jars only, plus a checksum manifest and SPDX
 
 ## Supported versions & dependencies (`v1.0.0`)
 
-- **Minecraft:** `26.3`
+- **Minecraft:** `26.1`, `26.1.1`, `26.1.2`, `26.2`, `26.3`
 - **Java:** `25+` (a **full JDK 25** is required to build from source)
-- **Fabric:** Fabric Loader `>=0.20` (`0.20.1` tested) and Fabric API (`0.165.2+26.3` tested)
-- **NeoForge:** `[26.3, 26.4)` (`26.3.0.101` tested)
+- **Fabric:** Fabric Loader `>=0.20` (`0.20.1` tested) and Fabric API (`26.1.2` / `26.2` / `26.3`)
+- **NeoForge:** `26.1.x`, `26.2.x`, `26.3.x`
 - **Optional suggested companion:** No Chat Reports (`nochatreports`) for mixed/offline/Bedrock setups
 
 ## Minimal server configuration
@@ -84,7 +84,7 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 - **Slug / Mod ID:** `cobbleauth`
 - **License:** `MIT`
 - **Icon:** [`src/main/resources/assets/cobbleauth/icon.png`](src/main/resources/assets/cobbleauth/icon.png) (`256x256` RGBA PNG)
-- **Minecraft version:** `26.3`
+- **Minecraft versions:** `26.1`, `26.1.1`, `26.1.2`, `26.2`, `26.3`
 - **Loaders:** `Fabric`, `NeoForge`
 - **Environment / Side:** Client & Server (required on server and key/cracked clients; optional for genuine premium and Floodgate clients)
 - **Dependencies:**

@@ -1,8 +1,9 @@
 package dev.cobbleauth.neoforge;
 
 //? if neoforge {
-/*import dev.cobbleauth.common.CompatScan;
-import dev.cobbleauth.common.CobbleAuth;
+/*import dev.cobbleauth.common.CobbleAuth;
+import dev.cobbleauth.common.CobbleAuthCommands;
+import dev.cobbleauth.common.CompatScan;
 import dev.cobbleauth.common.MixinScanner;
 import dev.cobbleauth.neoforge.client.ClientHandshake;
 import java.io.IOException;
@@ -15,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.jar.Manifest;
 import net.minecraft.server.dedicated.DedicatedServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.NameAndId;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -128,12 +130,18 @@ public final class NeoForgeEntry {
                     mods,
                     mixinFindings);
         });
+        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
+            if (event.getEntity() instanceof ServerPlayer player) {
+                CobbleAuthCommands.notifyUpdateIfAvailable(player);
+            }
+        });
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
             if (event.getEntity() != null) {
                 CobbleAuth.sessions().closeSession(event.getEntity().getUUID(), null);
             }
         });
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> CobbleAuth.shutdown());
+        CobbleAuth.scheduleStartupUpdateCheck();
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
             ClientHandshake.init(modEventBus);
         }

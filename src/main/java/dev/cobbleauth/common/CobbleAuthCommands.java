@@ -13,6 +13,7 @@ import dev.cobbleauth.api.CobbleAuthApi;
 import dev.cobbleauth.api.KeyRevoked;
 import dev.cobbleauth.api.PremiumBound;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
@@ -195,6 +196,9 @@ public final class CobbleAuthCommands {
                         .then(literal("reload")
                                 .requires(hasPermission(LEVEL_OWNERS))
                                 .executes(ctx -> reload(ctx.getSource())))
+                        .then(literal("update")
+                                .requires(hasPermission(LEVEL_OWNERS))
+                                .executes(ctx -> checkUpdate(ctx.getSource())))
                         .then(literal("stats")
                                 .requires(hasPermission(LEVEL_OWNERS))
                                 .executes(ctx -> stats(ctx.getSource())))
@@ -283,6 +287,7 @@ public final class CobbleAuthCommands {
                         + "  /cobbleauth revoke <name> <index>\n"
                         + "  /cobbleauth revoke-all <name>\n"
                         + "  /cobbleauth reload\n"
+                        + "  /cobbleauth update\n"
                         + "  /cobbleauth stats\n"
                         + "  /cobbleauth metrics\n"
                         + "  /cobbleauth audit [count] [filter]\n"
@@ -938,6 +943,60 @@ public final class CobbleAuthCommands {
         String text = MetricsServer.formatPrometheus(CobbleAuth.stats());
         source.sendSuccess(() -> Component.literal(text), false);
         return 1;
+    }
+
+    public static void notifyUpdateIfAvailable(ServerPlayer player) {
+        if (player == null || !CobbleAuth.updateCheckerEnabled() || !LEVEL_OWNERS.check(player.permissions())) {
+            return;
+        }
+        UpdateChecker.UpdateInfo info = CobbleAuth.updateChecker().latestInfo();
+        if (info.state() != UpdateChecker.State.UPDATE_AVAILABLE) {
+            return;
+        }
+        if (!CobbleAuth.updateChecker().markNotified(player.getUUID())) {
+            return;
+        }
+        player.sendSystemMessage(formatUpdateNotice(info));
+    }
+
+    private static int checkUpdate(CommandSourceStack source) {
+        if (!CobbleAuth.updateCheckerEnabled()) {
+            source.sendSuccess(() -> Component.literal(
+                    "[CobbleAuth] Update checker is disabled (update_checker=false in cobbleauth.properties). "
+                            + "Running v" + CobbleAuth.VERSION + "."),
+                    false);
+            return 1;
+        }
+        source.sendSuccess(() -> Component.literal("[CobbleAuth] Checking for updates..."), false);
+        MinecraftServer server = source.getServer();
+        CobbleAuth.updateChecker().checkAsync().thenAccept(info -> {
+            Runnable reply = () -> {
+                if (info.state() == UpdateChecker.State.UPDATE_AVAILABLE) {
+                    source.sendSuccess(() -> formatUpdateNotice(info), false);
+                } else {
+                    source.sendSuccess(() -> Component.literal("[CobbleAuth] " + info.detail()), false);
+                }
+            };
+            if (server != null) {
+                server.execute(reply);
+            } else {
+                reply.run();
+            }
+        });
+        return 1;
+    }
+
+    private static Component formatUpdateNotice(UpdateChecker.UpdateInfo info) {
+        MutableComponent link = Component.literal(info.releaseUrl())
+                .withStyle(style -> style
+                        .withColor(ChatFormatting.AQUA)
+                        .withUnderlined(true)
+                        .withClickEvent(new ClickEvent.OpenUrl(URI.create(info.releaseUrl())))
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal("Open release page"))));
+        return Component.literal("[CobbleAuth] Update available: " + info.latestVersion()
+                + " (current: " + info.currentVersion() + ") ")
+                .withStyle(ChatFormatting.YELLOW)
+                .append(link);
     }
 
     private static int audit(CommandSourceStack source, int count, String filter) {

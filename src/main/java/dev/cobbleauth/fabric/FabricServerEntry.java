@@ -1,8 +1,9 @@
 package dev.cobbleauth.fabric;
 
 //? if fabric {
-import dev.cobbleauth.common.CompatScan;
 import dev.cobbleauth.common.CobbleAuth;
+import dev.cobbleauth.common.CobbleAuthCommands;
+import dev.cobbleauth.common.CompatScan;
 import dev.cobbleauth.common.MixinScanner;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -96,11 +97,14 @@ public final class FabricServerEntry implements DedicatedServerModInitializer {
                     mods,
                     mixinFindings);
         });
+        ServerPlayConnectionEvents.JOIN.register(
+                (handler, sender, server) -> CobbleAuthCommands.notifyUpdateIfAvailable(handler.getPlayer()));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             if (handler.getPlayer() != null) {
                 CobbleAuth.sessions().closeSession(handler.getPlayer().getUUID(), null);
             }
         });
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> CobbleAuth.scheduleStartupUpdateCheck());
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> CobbleAuth.shutdown());
         ServerHandshake.register();
         Commands.register();

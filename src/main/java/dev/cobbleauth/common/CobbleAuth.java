@@ -48,6 +48,7 @@ public final class CobbleAuth {
     private static final WebhookNotifier webhooks = new WebhookNotifier();
     private static final MetricsServer metricsServer = new MetricsServer();
     private static final ExperimentalEncryptedChat encryptedChat = new ExperimentalEncryptedChat();
+    private static final UpdateChecker updateChecker = new UpdateChecker();
 
     private static final Set<String> probedPremiumNames = Collections.newSetFromMap(
             Collections.synchronizedMap(new LinkedHashMap<>(256, 0.75f, true) {
@@ -99,6 +100,7 @@ public final class CobbleAuth {
             pendingApprovals = PendingApprovals.load(configDir);
             replays = new ReplayCache();
             limiter = new RateLimiter();
+            updateChecker.resetNotifications();
             loadOrCreateServerIdentity(configDir);
             LOGGER.log(System.Logger.Level.INFO,
                     "CobbleAuth core initialized; server fingerprint " + serverFingerprint);
@@ -148,7 +150,8 @@ public final class CobbleAuth {
                 + "\n  transport_encryption=" + config.transportEncryption()
                 + "\n  metrics_enabled=" + config.metricsEnabled()
                 + "\n  geoip_anomaly_alerts=" + config.geoipAnomalyAlerts()
-                + "\n  experimental_e2e_chat=" + config.experimentalE2eChat();
+                + "\n  experimental_e2e_chat=" + config.experimentalE2eChat()
+                + "\n  update_checker=" + config.updateChecker();
     }
 
     public static void shutdown() {
@@ -435,6 +438,26 @@ public final class CobbleAuth {
 
     public static ExperimentalEncryptedChat encryptedChat() {
         return encryptedChat;
+    }
+
+    public static UpdateChecker updateChecker() {
+        return updateChecker;
+    }
+
+    public static boolean updateCheckerEnabled() {
+        return config.updateChecker();
+    }
+
+    /** Schedules an asynchronous update check shortly after startup if {@code update_checker=true}. */
+    public static void scheduleStartupUpdateCheck() {
+        if (!config.updateChecker()) {
+            return;
+        }
+        try {
+            SCHEDULER.schedule(() -> updateChecker.checkAsync(), 3, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (RuntimeException ignored) {
+            // Best-effort non-blocking check
+        }
     }
 
     public static PrivateKey serverPrivateKey() {

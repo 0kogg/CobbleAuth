@@ -44,7 +44,8 @@ public final class CobbleAuthConfig {
             "metrics_prometheus_port",
             "webhook_url",
             "webhook_events",
-            "webhook_include_ip");
+            "webhook_include_ip",
+            "update_checker");
 
     public record Values(
             boolean autoEnroll,
@@ -74,7 +75,8 @@ public final class CobbleAuthConfig {
             int metricsPrometheusPort,
             String webhookUrl,
             String webhookEvents,
-            boolean webhookIncludeIp) {
+            boolean webhookIncludeIp,
+            boolean updateChecker) {
 
         public static Values defaults() {
             return new Values(
@@ -105,7 +107,8 @@ public final class CobbleAuthConfig {
                     0,
                     "",
                     "bruteforce,pending,enroll",
-                    false);
+                    false,
+                    true);
         }
     }
 
@@ -178,7 +181,8 @@ public final class CobbleAuthConfig {
                 parseIntInRange(props, "metrics_prometheus_port", def.metricsPrometheusPort(), 0, 65535, log),
                 props.getProperty("webhook_url", def.webhookUrl()).trim(),
                 props.getProperty("webhook_events", def.webhookEvents()).trim(),
-                parseBoolean(props, "webhook_include_ip", def.webhookIncludeIp(), log));
+                parseBoolean(props, "webhook_include_ip", def.webhookIncludeIp(), log),
+                parseBoolean(props, "update_checker", def.updateChecker(), log));
     }
 
     private static Properties defaultProperties() {
@@ -212,6 +216,7 @@ public final class CobbleAuthConfig {
         defaults.setProperty("webhook_url", d.webhookUrl());
         defaults.setProperty("webhook_events", d.webhookEvents());
         defaults.setProperty("webhook_include_ip", Boolean.toString(d.webhookIncludeIp()));
+        defaults.setProperty("update_checker", Boolean.toString(d.updateChecker()));
         return defaults;
     }
 

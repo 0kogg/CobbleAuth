@@ -12,6 +12,7 @@ public final class FabricClientEntry implements ClientModInitializer {
     public void onInitializeClient() {
         ClientKeystore.init(FabricLoader.getInstance().getConfigDir());
         ClientHandshake.register();
+        CobbleAuth.scheduleStartupUpdateCheck();
         CobbleAuth.LOGGER.log(System.Logger.Level.INFO, "Client adapter initialized");
     }
 }
