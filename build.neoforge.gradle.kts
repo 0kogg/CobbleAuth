@@ -45,6 +45,14 @@ neoForge {
         register("client") {
             gameDirectory = file("../../run/")
             client()
+            val testUser = project.findProperty("endoauth.testUsername") as String?
+            if (testUser != null) {
+                val testServer = project.findProperty("endoauth.testServer") as String? ?: "127.0.0.1:25565"
+                programArgument("--username")
+                programArgument(testUser)
+                programArgument("--quickPlayMultiplayer")
+                programArgument(testServer)
+            }
         }
         register("server") {
             gameDirectory = file("../../run/")

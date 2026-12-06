@@ -28,6 +28,7 @@ public final class Endoauth {
     private static boolean whitelistGate = false;
     private static int premiumProbeDelayMillis = 900;
     private static Predicate<String> autoEnrollGate;
+    private static CompatScan.Report compatReport;
     private static PublicKey serverPublicKey;
     private static PrivateKey serverPrivateKey;
     private static String serverFingerprint;
@@ -57,6 +58,7 @@ public final class Endoauth {
         whitelistGate = false;
         premiumProbeDelayMillis = 900;
         autoEnrollGate = null;
+        compatReport = null;
 
         Path file = directory.resolve("endoauth.properties");
         if (!Files.exists(file)) {
@@ -113,6 +115,14 @@ public final class Endoauth {
 
     public static boolean autoEnrollAllowed(String name) {
         return autoEnrollBlockReason(name) == null;
+    }
+
+    public static CompatScan.Report compatReport() {
+        return compatReport;
+    }
+
+    public static void setCompatReport(CompatScan.Report report) {
+        compatReport = report;
     }
 
     private static void loadOrCreateServerIdentity(Path directory)

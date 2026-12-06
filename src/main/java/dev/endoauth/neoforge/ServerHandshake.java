@@ -80,7 +80,7 @@ public final class ServerHandshake {
             }
 
             String name = normalizeName(impl.getOwner().name());
-            Accounts.Account account = Endoauth.accounts().byName(name).orElse(null);
+            Accounts.Account account = Endoauth.accounts().byCurrentName(name).orElse(null);
 
             // Premium entries use vanilla's own encryption + hasJoined (PremiumLoginMixin).
             // No custom payload is required, so modless premium clients can join.
@@ -162,7 +162,7 @@ public final class ServerHandshake {
     }
 
     private static Component kick(String reason) {
-        return Component.literal("[Endoauth] Authentication failed: " + reason.toLowerCase(Locale.ROOT));
+        return Messages.kick(reason);
     }
 }
 *///?}

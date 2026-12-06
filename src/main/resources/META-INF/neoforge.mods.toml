@@ -9,7 +9,7 @@ displayName = "${name}"
 version = "${version}"
 authors = "Endoauth contributors"
 description = "Identity authentication for offline and mixed Minecraft servers."
-logoFile = "assets/endoauth/icon.png"
+iconFile = "assets/endoauth/icon.png"
 
 [[mixins]]
 config = "endoauth.mixins.json"

@@ -46,12 +46,13 @@ whitelist gate. Previously authorized accounts always work.
   vanilla's whitelist so `white-list=true` servers do not block Endoauth-authorized players.
 - Passphrase-protected client keys via `ENDOAUTH_KEYSTORE_PASSPHRASE` (PBKDF2 + AES-GCM;
   plaintext fallback with a warning).
-- NeoForge: configuration-phase login adapter implemented and compiling; not yet runtime-tested
-  end to end, and premium-probe parity still needs verification there.
-- 14 unit tests for Ed25519 crypto, verifier/enrollment logic, and keystore encryption
-  (`./gradlew test`).
+- NeoForge: configuration-phase login adapter and commands implemented; basic key login and
+  renamed-account fallback were runtime-tested locally (with the vanilla whitelist disabled).
+- 17 unit tests for Ed25519 crypto, verifier/enrollment logic, keystore encryption, and the
+  compatibility report (`./gradlew test`).
 
-Fabric was smoke-tested locally on 2026-12-06: commands, manual and automatic first-device
-enrollment, renamed key fallback, repeat key login, in-game join, vanilla whitelist auto-sync,
-premium pending approval, and premium auto-bind with the whitelist gate off all worked.
+Fabric and NeoForge were smoke-tested locally on 2026-12-06: commands, manual and automatic
+first-device enrollment, renamed key fallback, repeat key login, in-game join, vanilla whitelist
+auto-sync (Fabric), premium pending approval, and premium auto-bind with the whitelist gate off
+all worked.
 

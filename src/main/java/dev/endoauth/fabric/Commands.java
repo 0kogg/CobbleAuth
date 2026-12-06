@@ -66,6 +66,7 @@ public final class Commands {
                                                 ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "name")))))
                         .then(literal("list").executes(ctx -> list(ctx.getSource())))
+                        .then(literal("compat").executes(ctx -> compat(ctx.getSource())))
                         .then(literal("pending").executes(ctx -> pending(ctx.getSource())))
                         .then(literal("approve")
                                 .then(argument("target", StringArgumentType.word())
@@ -96,6 +97,7 @@ public final class Commands {
                         + "  /endoauth unauthorize <name>\n"
                         + "  /endoauth reset <name>\n"
                         + "  /endoauth list\n"
+                        + "  /endoauth compat\n"
                         + "  /endoauth pending\n"
                         + "  /endoauth approve <name|uuid>\n"
                         + "  /endoauth devices <name>\n"
@@ -250,6 +252,15 @@ public final class Commands {
             source.sendFailure(Component.literal("[Endoauth] Failed to revoke device for " + name));
             return 0;
         }
+    }
+
+    private static int compat(CommandSourceStack source) {
+        var report = Endoauth.compatReport();
+        String text = report == null
+                ? "[Endoauth] Compatibility report not available yet (server starting?)."
+                : report.format();
+        source.sendSuccess(() -> Component.literal(text), false);
+        return 1;
     }
 
     private static int pending(CommandSourceStack source) {

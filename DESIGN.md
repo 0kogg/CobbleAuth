@@ -203,7 +203,11 @@ Distinct kick messages are a requirement, not polish.
 - AEAD transport layer: ephemeral X25519 + HKDF-SHA256 → AES-GCM / ChaCha20-Poly1305. Protects gameplay from network observers, **not** from the server. Not E2E between players.
 - Player-to-player encrypted chat: possible with our public-key directory, but destroys chat moderation and breaks every chat-inspecting mod.
 - Proxy support, post-quantum hybrid, metrics, honeypots, shadow-ban, multi-version matrix, signed releases.
-- NeoForge runtime smoke test.
+- Full Floodgate/Geyser identity routing (compat scan detects Floodgate presence; Bedrock-specific
+  verified-UUID handling still needs a Floodgate runtime test).
+- NeoForge renamed-key login with the vanilla whitelist enabled: NeoForge runs the key proof in the
+  configuration phase after vanilla `canPlayerLogin`, so a renamed account may need the new name
+  whitelisted there first. Fabric does not have this limitation.
 
 ## Resolved: login phase timing
 
