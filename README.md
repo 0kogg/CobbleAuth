@@ -26,9 +26,9 @@ No Chat Reports is an optional suggested companion for setups that hit profile-k
 issues; Endoauth does not hard-depend on it. Runtime defaults live in `config/endoauth.properties`
 (`auto_enroll=true`, `whitelist_gate=false`, `premium_probe_delay_ms=900`, `max_devices_per_account=0`,
 `reserved_names=`, `reserve_probed_premium_names=true`, `max_enrollments_per_ip_per_hour=0`,
-`redact_kick_reasons=false`, `server_host=`): like password registration, a first key device enrolls
-automatically and a first verified premium UUID binds automatically unless the operator opts into
-the whitelist gate. Previously authorized accounts always work.
+`redact_kick_reasons=false`, `server_host=`, `compat_mode=warn`): like password registration, a first
+key device enrolls automatically and a first verified premium UUID binds automatically unless the
+operator opts into the whitelist gate. Previously authorized accounts always work.
 
 ## Data files & backups
 
@@ -39,7 +39,7 @@ run `/endoauth export` (owner-only) to generate a snapshot zip under `config/exp
   - `server.key` — server Ed25519 identity keypair (**secret**; only included by `/endoauth export include-key`; rotating it breaks existing client pins unless clients re-pin via invite or explicit confirmation)
   - `accounts.properties` — enrolled accounts, profile UUIDs, aliases, and public keys with per-device labels and last-seen metadata
   - `pending.properties` — verified premium UUIDs awaiting `/endoauth approve` or `/endoauth deny`
-  - `endoauth.properties` — runtime settings (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`, `max_devices_per_account`, `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, `redact_kick_reasons`, `server_host`)
+  - `endoauth.properties` — runtime settings (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`, `max_devices_per_account`, `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, `redact_kick_reasons`, `server_host`, `compat_mode`)
   - `audit.log` — append-only log of security-relevant actions (queryable via `/endoauth audit [count] [filter]`)
   - `exports/` — timestamped `endoauth-backup-*.zip` archives created by `/endoauth export`
   - `imports/` — operator-placed CSV/TSV/JSON/plain username lists for `/endoauth import usernames <filename>` (password hashes are never imported)
@@ -78,15 +78,29 @@ run `/endoauth export` (owner-only) to generate a snapshot zip under `config/exp
   `max_enrollments_per_ip_per_hour`, `max_devices_per_account`, online operator alerts + log entries
   on new enrollments, and optional `redact_kick_reasons=true` while preserving detailed codes in server
   logs and `audit.log`.
+- Startup compatibility preflight & mixin scanning (`CompatScan`, `MixinScanner`): supports
+  `compat_mode=warn|strict|off` (default `warn`; `strict` aborts startup on `ERROR` findings via
+  `SERVER_STARTING` on Fabric and `ServerAboutToStartEvent` on NeoForge), inspects loaded mods and
+  nested jars (`META-INF/jars/` and `META-INF/jarjar/`) with `java.lang.classfile` for mixins
+  touching `ServerLoginPacketListenerImpl`, `handleHello`, `handleKey`,
+  `verifyLoginAndFinishConnectionSetup`, `authenticatedProfile`, `PlayerList.canPlayerLogin`, or
+  `GameProfile` creation, reads configured `DedicatedServerProperties.enforceSecureProfile` directly
+  so `online-mode=false` + `enforce-secure-profile=true` is caught without No Chat Reports,
+  excludes Endoauth and known-safe companions/substrates (Fabric API networking, SkinRestorer with a
+  note, No Chat Reports), detects optional companions via metadata/reflection only (never
+  hard-linked), and exposes the same copy-pasteable report in `/endoauth compat`.
 - Fabric & NeoForge parity: login-phase handshake, stable profile UUIDs across renames via
   `PremiumLoginMixin`, vanilla whitelist sync (`white-list=true`), and shared Brigadier commands across
   both loaders.
-- 30 unit tests per loader (60 total across Fabric and NeoForge) covering Ed25519 crypto, client
+- 40 unit tests per loader (80 total across Fabric and NeoForge) covering Ed25519 crypto, client
   keystore/pinning, invite URI/fragment parsing, verifier/enrollment protections, stats/audit,
-  backup export/import, and mod compatibility reporting (`./gradlew build test --no-daemon`).
+  backup export/import, and mod compatibility / mixin bytecode scanning (`./gradlew build test --no-daemon`).
 
 Both Fabric and NeoForge were runtime-verified locally (2026-12-06) across the full acceptance matrix
 (`white-list` off, `white-list=true` + `whitelist_gate=true`, and Phase 2 operator/protection/export/import
 flows, with a local mock Mojang discovery/session server): all 29 matrix checks (`A1a`–`A7`, `B1`–`B7`,
-`C1`–`C9`) passed on both standalone NeoForge `26.3.0.101` and Fabric `26.3` (`0.20.1`).
+`C1`–`C9`) passed on both standalone NeoForge `26.3.0.101` and Fabric `26.3` (`0.20.1`), and all
+5 Phase 3 compatibility preflight checks (`S1`–`S5`: SkinRestorer OK in strict mode, dummy login-mixin
+conflict abort in strict mode and report in warn mode, unmitigated `enforce-secure-profile=true` abort
+in strict mode, and `compat_mode=off` bypass) passed on both loaders.
 

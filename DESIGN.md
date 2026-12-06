@@ -147,7 +147,7 @@ Implemented direction:
 ## Storage
 
 - `config/` (explicit `.properties` / line-oriented text files instead of Java `ObjectInputStream` serialization):
-  - config: `endoauth.properties` (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`, `max_devices_per_account`, `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, `redact_kick_reasons`, `server_host`)
+  - config: `endoauth.properties` (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`, `max_devices_per_account`, `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, `redact_kick_reasons`, `server_host`, `compat_mode`)
   - accounts: `accounts.properties` (internal ID, mode, current name, aliases, profile UUID, `allowNextDeviceEnroll`, public keys + per-device `label`, `lastIp`, `lastSeen`, `enrolledAt`)
   - pending premium approvals: `pending.properties` (verified Mojang UUID, name, IP, timestamp)
   - audit log: `audit.log` (tab-separated timestamp, actor, action, target, detail with tab/newline escaping)

@@ -173,23 +173,28 @@ GUI screens compile-verified across both loaders and core keystore/invite flows 
 
 Goal: turn the basic report into a trustworthy preflight.
 
-- [ ] Add `compat_mode=warn|strict|off` to `endoauth.properties`. Default `warn`.
-      In `strict`, abort startup on ERROR-level results.
-- [ ] Escalate current findings:
+- [x] Add `compat_mode=warn|strict|off` to `endoauth.properties`. Default `warn`.
+      In `strict`, abort startup on ERROR-level results (`SERVER_STARTING` on Fabric;
+      `ServerAboutToStartEvent` on NeoForge before `Done`).
+- [x] Escalate current findings:
       `online-mode=true` → WARN “premium-only; key fallback disabled”;
-      `enforce-secure-profile=true` without No Chat Reports → WARN/ERROR for mixed servers;
+      `enforce-secure-profile=true` without No Chat Reports → WARN/ERROR for mixed servers (reading
+      configured `DedicatedServerProperties.enforceSecureProfile` directly);
       conflicting auth/proxy mod IDs → WARN/ERROR.
-- [ ] Add mixin-target scanning: inspect loaded mods’ mixin configs (and nested jars where
+- [x] Add mixin-target scanning: inspect loaded mods’ mixin configs (and nested jars where
       feasible) for targets touching `ServerLoginPacketListenerImpl`, `handleHello`,
       `handleKey`, `verifyLoginAndFinishConnectionSetup`, `authenticatedProfile`,
-      `PlayerList.canPlayerLogin`, or GameProfile creation. Exclude Endoauth and known-safe
-      companions/substrates (Fabric API networking, SkinRestorer with a note, No Chat Reports).
-- [ ] Keep detection metadata/reflection-only for optional companions (No Chat Reports,
+      `PlayerList.canPlayerLogin`, or GameProfile creation (`MixinScanner` + `java.lang.classfile` +
+      `MiniJson`). Exclude Endoauth and known-safe companions/substrates (Fabric API networking,
+      SkinRestorer with a note, No Chat Reports).
+- [x] Keep detection metadata/reflection-only for optional companions (No Chat Reports,
       Floodgate). Never hard-link optional mods.
-- [ ] Surface the same report in `/endoauth compat` with a stable, copy-pasteable format.
+- [x] Surface the same report in `/endoauth compat` with a stable, copy-pasteable format.
 
 Acceptance: with a dummy conflicting mixin mod present, strict mode fails startup and warn mode
 prints the exact mod/mixin/reason; without it, a normal Fabric+SkinRestorer server reports OK.
+*(Verified with 13 `CompatScanTest` unit tests per loader and standalone Fabric `26.3` / NeoForge
+`26.3.0.101` runtime scenarios `S1`–`S5` via `CompatRuntimeVerifier`.)*
 
 ## Phase 4 — Floodgate / Geyser (v0.3.0)
 

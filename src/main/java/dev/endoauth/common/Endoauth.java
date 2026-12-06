@@ -51,6 +51,7 @@ public final class Endoauth {
     private static int maxEnrollmentsPerIpPerHour = 0;
     private static boolean redactKickReasons = false;
     private static String serverHost = "";
+    private static CompatScan.Mode compatMode = CompatScan.Mode.WARN;
 
     private static Predicate<String> autoEnrollGate;
     private static CompatScan.Report compatReport;
@@ -96,6 +97,7 @@ public final class Endoauth {
         maxEnrollmentsPerIpPerHour = 0;
         redactKickReasons = false;
         serverHost = "";
+        compatMode = CompatScan.Mode.WARN;
 
         Path file = directory.resolve("endoauth.properties");
         if (!Files.exists(file)) {
@@ -109,6 +111,7 @@ public final class Endoauth {
             defaults.setProperty("max_enrollments_per_ip_per_hour", "0");
             defaults.setProperty("redact_kick_reasons", "false");
             defaults.setProperty("server_host", "");
+            defaults.setProperty("compat_mode", "warn");
             try (OutputStream out = Files.newOutputStream(file)) {
                 defaults.store(out, "Endoauth configuration");
             }
@@ -130,6 +133,9 @@ public final class Endoauth {
                 properties.getProperty("max_enrollments_per_ip_per_hour"), 0, 0, 10000);
         redactKickReasons = Boolean.parseBoolean(properties.getProperty("redact_kick_reasons", "false").trim());
         serverHost = properties.getProperty("server_host", "").trim();
+        compatMode = CompatScan.Mode.parse(
+                properties.getProperty("compat_mode", "warn"),
+                msg -> LOGGER.log(System.Logger.Level.WARNING, msg));
     }
 
     public static synchronized String reloadConfig() throws IOException {
@@ -147,7 +153,8 @@ public final class Endoauth {
                 + "\n  reserve_probed_premium_names=" + reserveProbedPremiumNames
                 + "\n  max_enrollments_per_ip_per_hour=" + maxEnrollmentsPerIpPerHour
                 + "\n  redact_kick_reasons=" + redactKickReasons
-                + "\n  server_host=" + (serverHost.isEmpty() ? "<unset>" : serverHost);
+                + "\n  server_host=" + (serverHost.isEmpty() ? "<unset>" : serverHost)
+                + "\n  compat_mode=" + compatMode.configValue();
     }
 
     private static int parseClampedInt(String raw, int defaultValue, int min, int max) {
@@ -265,6 +272,10 @@ public final class Endoauth {
         return serverHost;
     }
 
+    public static CompatScan.Mode compatMode() {
+        return compatMode;
+    }
+
     public static void setAutoEnrollGate(Predicate<String> gate) {
         autoEnrollGate = gate;
     }
@@ -290,6 +301,47 @@ public final class Endoauth {
 
     public static void setCompatReport(CompatScan.Report report) {
         compatReport = report;
+    }
+
+    /** Evaluates startup compatibility, stores/logs the report, and aborts in strict mode on errors. */
+    public static void runStartupPreflight(
+            String loader,
+            boolean onlineMode,
+            boolean enforceSecureProfile,
+            boolean isSingleplayer,
+            java.util.List<CompatScan.ModInfo> mods,
+            java.util.List<CompatScan.MixinFinding> mixinFindings) {
+        CompatScan.Mode mode = compatMode;
+        CompatScan.Report report = CompatScan.evaluate(
+                loader,
+                mode,
+                onlineMode,
+                enforceSecureProfile,
+                mods,
+                mixinFindings,
+                CompatScan.isClassPresent("org.geysermc.floodgate.api.FloodgateApi"));
+        compatReport = report;
+
+        System.Logger.Level logLevel = report.hasErrors()
+                ? System.Logger.Level.ERROR
+                : ("WARN".equals(report.verdict())
+                        ? System.Logger.Level.WARNING
+                        : System.Logger.Level.INFO);
+        LOGGER.log(logLevel, report.format());
+
+        if (mode == CompatScan.Mode.STRICT && report.hasErrors() && !isSingleplayer) {
+            if (audit != null) {
+                audit.record("compat_abort", "server", loader, "errors=" + report.errorCount());
+            }
+            LOGGER.log(System.Logger.Level.ERROR,
+                    "[Endoauth] Aborting server startup due to compat_mode=strict ("
+                            + report.errorCount()
+                            + " compatibility error(s)). Set compat_mode=warn or compat_mode=off"
+                            + " in config/endoauth.properties to override.");
+            throw new IllegalStateException(
+                    "Endoauth compatibility preflight failed in strict mode ("
+                            + report.errorCount() + " error(s)); see compatibility report above");
+        }
     }
 
     private static void loadOrCreateServerIdentity(Path directory)
