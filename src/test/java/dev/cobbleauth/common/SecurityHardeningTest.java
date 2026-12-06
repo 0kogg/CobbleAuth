@@ -1,0 +1,187 @@
+package dev.cobbleauth.common;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class SecurityHardeningTest {
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void atomicWritesPreservePreviousFileOnFailureAndSetOwnerOnlyPermissions() throws Exception {
+        Path keyPath = tempDir.resolve("server.key");
+        StorageFiles.writeAtomic(keyPath, "original-key".getBytes(StandardCharsets.UTF_8), true);
+        assertEquals("original-key", Files.readString(keyPath, StandardCharsets.UTF_8));
+
+        if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+            Set<PosixFilePermission> perms = Files.getPosixFilePermissions(keyPath);
+            assertEquals(Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE), perms);
+        }
+
+        // Simulate failed write when target cannot be replaced by pointing to a non-empty directory or null
+        assertThrows(IllegalArgumentException.class,
+                () -> StorageFiles.writeAtomic(null, "bad".getBytes(StandardCharsets.UTF_8), true));
+        assertEquals("original-key", Files.readString(keyPath, StandardCharsets.UTF_8));
+        assertFalse(Files.exists(tempDir.resolve("server.key.tmp")));
+    }
+
+    @Test
+    void rateLimiterBoundsMapsUnder50kSyntheticIpsAndAccounts() {
+        RateLimiter limiter = new RateLimiter();
+        for (int i = 0; i < 50_000; i++) {
+            String ip = ((i >>> 16) & 0xFF) + "." + ((i >>> 8) & 0xFF) + "." + (i & 0xFF) + ".1";
+            assertTrue(limiter.allowAndRecordAttempt(ip));
+            limiter.recordAccountAttempt("user_" + i);
+        }
+        assertTrue(limiter.trackedIpCount() <= 10_000);
+        assertTrue(limiter.trackedSubnetCount() <= 10_000);
+        assertTrue(limiter.trackedAccountCount() <= 10_000);
+
+        for (int i = 0; i < 12; i++) {
+            limiter.recordFailure("198.51.100.42");
+        }
+        assertFalse(limiter.allow("198.51.100.42"));
+
+        for (int i = 0; i < 16; i++) {
+            limiter.recordAccountAttempt("TargetUser");
+        }
+        assertFalse(limiter.allowAccount("TargetUser"));
+    }
+
+    @Test
+    void replayCacheBounds50kSyntheticNoncesAndBlocksDuplicates() {
+        ReplayCache cache = new ReplayCache();
+        for (int i = 0; i < 55_000; i++) {
+            assertTrue(cache.consume("nonce-" + i));
+        }
+        assertTrue(cache.size() <= ReplayCache.MAX_ENTRIES);
+        assertFalse(cache.consume("nonce-54999"));
+        assertTrue(cache.consume("nonce-fresh"));
+    }
+
+    @Test
+    void pendingApprovalsEnforcesCapAndMigratesV0Files() throws Exception {
+        Path legacyFile = tempDir.resolve("pending.properties");
+        Properties legacy = new Properties();
+        String u1 = UUID.randomUUID().toString();
+        legacy.setProperty("pending", u1);
+        legacy.setProperty("pending." + u1 + ".name", "Legacy,User");
+        legacy.setProperty("pending." + u1 + ".ip", "203.0.113.5");
+        legacy.setProperty("pending." + u1 + ".created", "1700000000000");
+        StorageFiles.storePropertiesAtomic(legacyFile, legacy, "legacy");
+
+        PendingApprovals loaded = PendingApprovals.load(tempDir);
+        assertEquals(PendingApprovals.CURRENT_STORAGE_VERSION, loaded.storageVersion());
+        assertEquals(1, loaded.size());
+        assertEquals("Legacy User", loaded.byUuid(u1).orElseThrow().name());
+    }
+
+    @Test
+    void accountsMigratesV0SanitizesCommasAndReclaimsSquattedAccount() throws Exception {
+        Path legacyFile = tempDir.resolve("accounts.properties");
+        Properties legacy = new Properties();
+        String id = UUID.randomUUID().toString();
+        String offlineUuid = UUID.randomUUID().toString();
+        legacy.setProperty("accounts", id);
+        legacy.setProperty("account." + id + ".name", "Squatter");
+        legacy.setProperty("account." + id + ".mode", "KEY");
+        legacy.setProperty("account." + id + ".profileUuid", offlineUuid);
+        legacy.setProperty("account." + id + ".aliases", "Old,Alias");
+        StorageFiles.storePropertiesAtomic(legacyFile, legacy, "legacy");
+
+        CobbleAuth.init(tempDir);
+        assertEquals(Accounts.CURRENT_STORAGE_VERSION, CobbleAuth.accounts().storageVersion());
+        Accounts.Account loaded = CobbleAuth.accounts().byCurrentName("Squatter").orElseThrow();
+        assertEquals(List.of("Old", "Alias"), loaded.aliases);
+
+        CobbleAuth.accounts().rename(loaded, "Squatter,Jr");
+        assertEquals("Squatter Jr", loaded.name);
+        Accounts reloaded = Accounts.load(tempDir);
+        assertTrue(reloaded.byCurrentName("Squatter Jr").isPresent());
+
+        var kp = Crypto.generateKeyPair();
+        CobbleAuth.accounts().addKey(loaded, Crypto.encode(kp.getPublic()));
+        CobbleAuth.accounts().setKeyLabel(loaded, Crypto.encode(kp.getPublic()), "lap,top");
+        assertEquals("lap top", CobbleAuth.accounts().devices(loaded).get(0).label);
+
+        String mojangUuid = UUID.randomUUID().toString();
+        CobbleAuth.accounts().reclaimToPremium(loaded, mojangUuid, "SquatterJr");
+        assertEquals(Accounts.Mode.PREMIUM, loaded.mode);
+        assertEquals(mojangUuid, loaded.profileUuid);
+        assertTrue(loaded.publicKeys.isEmpty());
+    }
+
+    @Test
+    void auditLogEscapesInjectedCharsRedactsIpsAndRotates() throws Exception {
+        AuditLog log = new AuditLog(tempDir);
+        log.configure(true, 250L, 0);
+        log.record("auth", "192.168.1.45", "Bad\\User\tEvil\nName", "ip=203.0.113.99\r\nforged");
+
+        List<String> tail = log.tail(10, null);
+        assertEquals(1, tail.size());
+        String line = tail.get(0);
+        assertTrue(line.contains("192.168.1.x"));
+        assertTrue(line.contains("203.0.113.x"));
+        assertFalse(line.contains("192.168.1.45"));
+        assertTrue(line.contains("\\\\"));
+        assertTrue(line.contains("\\t"));
+        assertTrue(line.contains("\\n"));
+        assertEquals(5, line.split("\t", -1).length);
+
+        for (int i = 0; i < 12; i++) {
+            log.record("tick", "Server", "Player" + i, "detail=payload-" + i);
+        }
+        assertTrue(Files.exists(tempDir.resolve("audit.log.1")));
+    }
+
+    @Test
+    void configValidatorLogsFriendlyErrorsAndMigratesLegacyEndoauthProperties() throws Exception {
+        Path legacy = tempDir.resolve("endoauth.properties");
+        Properties legacyProps = new Properties();
+        legacyProps.setProperty("auto_enroll", "not_a_bool");
+        legacyProps.setProperty("premium_probe_delay_ms", "999999");
+        legacyProps.setProperty("unknown_setting", "foo");
+        legacyProps.setProperty("whitelist_gate", "true");
+        StorageFiles.storePropertiesAtomic(legacy, legacyProps, "legacy");
+
+        List<String> errors = new ArrayList<>();
+        CobbleAuthConfig.Values values = CobbleAuthConfig.loadOrCreate(tempDir, errors::add);
+        assertTrue(Files.exists(tempDir.resolve("cobbleauth.properties")));
+        assertTrue(values.autoEnroll());
+        assertEquals(900, values.premiumProbeDelayMillis());
+        assertTrue(values.whitelistGate());
+        assertEquals(3, errors.size());
+        assertTrue(errors.stream().anyMatch(e -> e.contains("auto_enroll")));
+        assertTrue(errors.stream().anyMatch(e -> e.contains("premium_probe_delay_ms")));
+        assertTrue(errors.stream().anyMatch(e -> e.contains("unknown_setting")));
+    }
+
+    @Test
+    void rollingConfigBackupsKeepLastN() throws Exception {
+        Path target = tempDir.resolve("accounts.properties");
+        for (int i = 0; i < 6; i++) {
+            StorageFiles.writeAtomic(target, ("v=" + i).getBytes(StandardCharsets.UTF_8), false);
+            StorageFiles.snapshotBackup(tempDir, target, 3, false);
+            Thread.sleep(2);
+        }
+        try (var stream = Files.list(tempDir.resolve("backups"))) {
+            long count = stream.filter(p -> p.getFileName().toString().startsWith("accounts.properties.")).count();
+            assertEquals(3, count);
+        }
+    }
+}

@@ -1,0 +1,98 @@
+package dev.cobbleauth.common;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ClientKeystoreTest {
+    @TempDir
+    Path config;
+
+    @Test
+    void generatesAndReloadsPlaintextKeypair() {
+        Path dir = config.resolve("plain");
+        ClientKeystore.init(dir, null);
+        String createdPublic = ClientKeystore.publicKey();
+        assertNotNull(createdPublic);
+        assertNotNull(ClientKeystore.privateKey());
+        assertFalse(ClientKeystore.isEncryptedOnDisk());
+        assertFalse(ClientKeystore.isLocked());
+        assertTrue(Files.exists(dir.resolve("client.key")));
+        assertTrue(Files.exists(dir.resolve("client.pub")));
+
+        ClientKeystore.init(dir, null);
+        assertEquals(createdPublic, ClientKeystore.publicKey());
+    }
+
+    @Test
+    void defersDecryptionUntilUnlockAndSupportsEncryptAndRotatePassphrase() throws Exception {
+        Path dir = config.resolve("deferred");
+        ClientKeystore.init(dir, null);
+        String originalPub = ClientKeystore.publicKey();
+        assertFalse(ClientKeystore.isEncryptedOnDisk());
+
+        char[] secret1 = "correct-horse-battery-staple".toCharArray();
+        ClientKeystore.encryptKey(secret1);
+        assertTrue(ClientKeystore.isEncryptedOnDisk());
+        assertTrue(KeystoreCrypto.isEncrypted(Files.readString(dir.resolve("client.key"))));
+
+        // Re-init without env passphrase defers decryption instead of throwing at launch
+        ClientKeystore.init(dir, null);
+        assertTrue(ClientKeystore.isEncryptedOnDisk());
+        assertTrue(ClientKeystore.isLocked());
+        assertNull(ClientKeystore.privateKey());
+        assertEquals(originalPub, ClientKeystore.publicKey());
+
+        assertThrows(java.security.GeneralSecurityException.class,
+                () -> ClientKeystore.unlock("wrong-passphrase".toCharArray()));
+        assertTrue(ClientKeystore.isLocked());
+
+        ClientKeystore.unlock(secret1);
+        assertFalse(ClientKeystore.isLocked());
+        assertNotNull(ClientKeystore.privateKey());
+
+        char[] secret2 = "rotated-passphrase-2".toCharArray();
+        assertThrows(java.security.GeneralSecurityException.class,
+                () -> ClientKeystore.changePassphrase("bad".toCharArray(), secret2));
+        ClientKeystore.changePassphrase(secret1, secret2);
+
+        ClientKeystore.init(dir, secret2);
+        assertFalse(ClientKeystore.isLocked());
+        assertEquals(originalPub, ClientKeystore.publicKey());
+    }
+
+    @Test
+    void supportsPrePinReplacePinAndLegacyIpMigration() throws Exception {
+        Path dir = config.resolve("pins");
+        ClientKeystore.init(dir, null);
+
+        assertEquals(ClientKeystore.PrePinResult.PINNED,
+                ClientKeystore.prePin("play.example.net:25565", "0123456789abcdef"));
+        assertEquals(ClientKeystore.PrePinResult.ALREADY_MATCHES,
+                ClientKeystore.prePin("play.example.net:25565", "0123456789abcdef"));
+        assertEquals(ClientKeystore.PrePinResult.MISMATCH,
+                ClientKeystore.prePin("play.example.net:25565", "fedcba9876543210"));
+
+        assertTrue(ClientKeystore.checkPin("play.example.net:25565", null, "0123456789abcdef"));
+        assertFalse(ClientKeystore.checkPin("play.example.net:25565", null, "fedcba9876543210"));
+
+        ClientKeystore.replacePin("play.example.net:25565", "fedcba9876543210");
+        assertTrue(ClientKeystore.checkPin("play.example.net:25565", null, "fedcba9876543210"));
+
+        // Legacy bare-IP pin migrates seamlessly to normalized host:port key on match
+        Files.writeString(dir.resolve("servers.properties"), "198.51.100.5=aaaaaaaaaaaaaaaa\n");
+        ClientKeystore.init(dir, null);
+        assertFalse(ClientKeystore.checkPin("mc.example.org:25565", "198.51.100.5", "bbbbbbbbbbbbbbbb"));
+        assertEquals("aaaaaaaaaaaaaaaa", ClientKeystore.getPin("mc.example.org:25565", "198.51.100.5"));
+        assertTrue(ClientKeystore.checkPin("mc.example.org:25565", "198.51.100.5", "aaaaaaaaaaaaaaaa"));
+        assertEquals("aaaaaaaaaaaaaaaa", ClientKeystore.getPin("mc.example.org:25565"));
+    }
+}

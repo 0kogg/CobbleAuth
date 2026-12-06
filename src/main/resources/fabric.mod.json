@@ -4,21 +4,21 @@
   "version": "${version}",
   "name": "${name}",
   "description": "Identity authentication for offline and mixed Minecraft servers.",
-  "authors": ["Endoauth contributors"],
+  "authors": ["CobbleAuth contributors"],
   "contact": {
-    "homepage": "https://github.com/0kogg/Endoauth",
-    "sources": "https://github.com/0kogg/Endoauth",
-    "issues": "https://github.com/0kogg/Endoauth/issues"
+    "homepage": "https://github.com/0kogg/CobbleAuth",
+    "sources": "https://github.com/0kogg/CobbleAuth",
+    "issues": "https://github.com/0kogg/CobbleAuth/issues"
   },
   "license": "MIT",
-  "icon": "assets/endoauth/icon.png",
+  "icon": "assets/cobbleauth/icon.png",
   "environment": "*",
   "entrypoints": {
-    "main": ["dev.endoauth.fabric.FabricEntry"],
-    "server": ["dev.endoauth.fabric.FabricServerEntry"],
-    "client": ["dev.endoauth.fabric.FabricClientEntry"]
+    "main": ["dev.cobbleauth.fabric.FabricEntry"],
+    "server": ["dev.cobbleauth.fabric.FabricServerEntry"],
+    "client": ["dev.cobbleauth.fabric.FabricClientEntry"]
   },
-  "mixins": ["endoauth.mixins.json"],
+  "mixins": ["cobbleauth.mixins.json"],
   "depends": {
     "fabricloader": ">=${loader}",
     "fabric-api": "*",

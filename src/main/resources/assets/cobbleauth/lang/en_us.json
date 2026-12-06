@@ -1,0 +1,23 @@
+{
+  "cobbleauth.kick.redacted": "Authentication failed\nContact a server operator if you believe this is an error.",
+  "cobbleauth.kick.not_whitelisted": "Not whitelisted\nThis name is not on the server whitelist yet.\nAsk an operator to add you, then rejoin.",
+  "cobbleauth.kick.unknown_key": "Key not registered\nThis device is not enrolled yet.\nAsk an operator to authorize you, then rejoin to enroll this device.",
+  "cobbleauth.kick.requires_mod": "CobbleAuth mod required\nThis server uses key authentication.\nInstall CobbleAuth on the client, then rejoin.",
+  "cobbleauth.kick.rate_limited": "Too many attempts\nWait a moment, then try again.",
+  "cobbleauth.kick.name_taken": "Name already claimed\nThat name belongs to another account.",
+  "cobbleauth.kick.name_reserved": "Name reserved\nThis username is reserved by the server operator.",
+  "cobbleauth.kick.premium_reserved": "Premium name reserved\nThis username matched a Mojang-verified account.",
+  "cobbleauth.kick.max_devices_reached": "Device limit reached\nRevoke an older device or ask an operator to clear old keys.",
+  "cobbleauth.kick.max_sessions_reached": "Session limit reached\nToo many concurrent sessions are active for this account.",
+  "cobbleauth.kick.session_active": "Already logged in\nAnother session is already active for this account.",
+  "cobbleauth.kick.session_replaced": "Session replaced\nYour account signed in from another connection.",
+  "cobbleauth.kick.login_timeout": "Authentication timed out\nPlease rejoin and try again.",
+  "cobbleauth.kick.invalid_mode": "Wrong authentication mode\nAsk an operator to check this account.",
+  "cobbleauth.kick.premium_pending": "Premium approval pending\nYour premium identity was verified.\nAn operator still needs to approve you.",
+  "cobbleauth.kick.reclaim_pending": "Name reclaim pending\nYour Mojang premium identity was verified, but this name is held by an existing key account.\nAsk an operator to run /cobbleauth reclaim.",
+  "cobbleauth.kick.floodgate_pending": "Bedrock approval pending\nYour Floodgate identity was verified.\nAn operator still needs to approve you (/cobbleauth pending).",
+  "cobbleauth.kick.floodgate_only": "Bedrock account required\nThis account is bound to Bedrock (Floodgate) and cannot be joined via Java.",
+  "cobbleauth.kick.auth_failed": "Authentication failed\nPlease rejoin and try again.",
+  "cobbleauth.kick.internal_error": "Authentication failed\nThe server hit an internal error. Please try again later.",
+  "cobbleauth.kick.default": "Authentication failed\nPlease rejoin and try again. (%s)"
+}

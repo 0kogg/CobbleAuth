@@ -29,4 +29,4 @@ stonecutter {
     }
 }
 
-rootProject.name = "Endoauth"
+rootProject.name = "CobbleAuth"

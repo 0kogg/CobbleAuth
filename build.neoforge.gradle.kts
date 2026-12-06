@@ -14,6 +14,11 @@ val requiredJava: JavaVersion = when {
 }
 
 dependencies {
+    testImplementation("io.netty:netty-buffer:4.2.16.Final")
+    testImplementation("io.netty:netty-codec-base:4.2.16.Final")
+    testImplementation("io.netty:netty-common:4.2.16.Final")
+    testImplementation("io.netty:netty-transport:4.2.16.Final")
+    testImplementation("io.netty:netty-handler:4.2.16.Final")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
@@ -27,8 +32,11 @@ repositories {
     strictMaven("https://api.modrinth.com/maven", "Modrinth", "maven.modrinth")
 }
 
-val testUser = providers.gradleProperty("endoauth.testUsername").orNull
-val testServer = providers.gradleProperty("endoauth.testServer").orElse("127.0.0.1:25565").get()
+val testUser = providers.gradleProperty("cobbleauth.testUsername")
+    .orElse(providers.gradleProperty("endoauth.testUsername")).orNull
+val testServer = providers.gradleProperty("cobbleauth.testServer")
+    .orElse(providers.gradleProperty("endoauth.testServer"))
+    .orElse("127.0.0.1:25565").get()
 
 neoForge {
     enable {
@@ -39,7 +47,7 @@ neoForge {
     }
 
     mods {
-        register("endoauth") {
+        register("cobbleauth") {
             sourceSet(sourceSets.main.get())
         }
     }
@@ -97,6 +105,11 @@ tasks {
 
     test {
         useJUnitPlatform()
+    }
+
+    withType<AbstractArchiveTask> {
+        isPreserveFileTimestamps = false
+        isReproducibleFileOrder = true
     }
 
     withType<Jar> {

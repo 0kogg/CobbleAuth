@@ -75,7 +75,12 @@ tasks {
         filesMatching("fabric.mod.json") { expand(resourceProps) }
         filesMatching("*.mixins.json") { expand("java" to resourceProps["java"]!!) }
 
-        exclude("META-INF/neoforge.mods.toml", "endoauth.neoforge.mixins.json")
+        exclude("META-INF/neoforge.mods.toml", "cobbleauth.neoforge.mixins.json")
+    }
+
+    withType<AbstractArchiveTask> {
+        isPreserveFileTimestamps = false
+        isReproducibleFileOrder = true
     }
 
     withType<Jar> {

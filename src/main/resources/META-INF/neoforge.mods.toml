@@ -7,17 +7,17 @@ loaderVersion = "[1,)"
 modId = "${id}"
 displayName = "${name}"
 version = "${version}"
-authors = "Endoauth contributors"
+authors = "CobbleAuth contributors"
 description = "Identity authentication for offline and mixed Minecraft servers."
-displayURL = "https://github.com/0kogg/Endoauth"
-issueTrackerURL = "https://github.com/0kogg/Endoauth/issues"
-logoFile = "assets/endoauth/icon.png"
+displayURL = "https://github.com/0kogg/CobbleAuth"
+issueTrackerURL = "https://github.com/0kogg/CobbleAuth/issues"
+iconFile = "assets/cobbleauth/icon.png"
 
 [[mixins]]
-config = "endoauth.mixins.json"
+config = "cobbleauth.mixins.json"
 
 [[mixins]]
-config = "endoauth.neoforge.mixins.json"
+config = "cobbleauth.neoforge.mixins.json"
 
 [[dependencies.${id}]]
 modId = "minecraft"

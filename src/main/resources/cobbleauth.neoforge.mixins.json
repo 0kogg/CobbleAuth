@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "package": "dev.cobbleauth.mixin.neoforge",
+  "compatibilityLevel": "${java}",
+  "mixins": [
+    "ClientboundCustomQueryPacketMixin",
+    "ServerboundCustomQueryAnswerPacketMixin"
+  ],
+  "server": [
+    "ServerLoginQueryMixin"
+  ],
+  "client": [
+    "ClientLoginQueryMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

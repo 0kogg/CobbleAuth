@@ -1,7 +1,7 @@
-mod.id = "endoauth"
-mod.name = "Endoauth"
-mod.group = "dev.endoauth"
-mod.version = "0.1.0"
+mod.id = "cobbleauth"
+mod.name = "CobbleAuth"
+mod.group = "dev.cobbleauth"
+mod.version = "1.0.0"
 
 deps.fabric_loader = "0.20.1"
 loomx.loom_version = "1.19-SNAPSHOT"

@@ -1,0 +1,20 @@
+{
+  "required": true,
+  "package": "dev.cobbleauth.mixin",
+  "compatibilityLevel": "${java}",
+  "server": [
+    "PremiumLoginMixin",
+    "LoginAuthFallbackMixin",
+    "accessor.ConnectionAccessor",
+    "accessor.ServerLoginAccessor"
+  ],
+  "client": [
+    "client.ClientHandshakePacketListenerImplMixin",
+    "client.ConnectScreenMixin",
+    "client.JoinMultiplayerScreenMixin",
+    "client.ServerAddressMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
