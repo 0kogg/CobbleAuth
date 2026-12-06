@@ -16,11 +16,11 @@ public final class ClientConfig {
     public static final String FILE_NAME = "cobbleauth-client.properties";
 
     public enum KeystoreMode {
-        AUTO("auto", "Auto (OS Keyring / Local)"),
+        AUTO("auto", "Auto"),
         OS_KEYRING("os_keyring", "OS Keyring"),
         PASSPHRASE("passphrase", "Passphrase"),
-        GAME_FOLDER("game_folder", "Game Folder (DoNotCopy)"),
-        MANUAL("manual", "Manual Keystore");
+        GAME_FOLDER("game_folder", "Game Folder"),
+        MANUAL("manual", "Manual Path");
 
         private final String configValue;
         private final String displayName;
