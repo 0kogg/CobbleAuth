@@ -17,7 +17,7 @@ import java.util.Map;
  *
  * <p>Privacy note: IP addresses are checked locally against {@code config/geoip.tsv} (format:
  * {@code <cidr>\t<country>\t<asn>}) and only the coarse country/ASN label is tracked per account
- * in memory — raw IPs are never sent to external GeoIP services.
+ * in memory; raw IPs are never sent to external GeoIP services.
  */
 public final class GeoIpAdvisor {
     public record GeoTag(String country, String asn) {

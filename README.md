@@ -18,7 +18,7 @@
 
 ## Why CobbleAuth?
 
-Running an `online-mode=false` server normally lets anyone impersonate another player just by typing their username. Traditional auth plugins fix this with `/register` and `/login` chat passwords — which are annoying to type and easy to leak.
+Running an `online-mode=false` server normally lets anyone impersonate another player just by typing their username. Traditional auth plugins fix this with `/register` and `/login` chat passwords, which are annoying to type and easy to leak.
 
 **CobbleAuth verifies players automatically during login:**
 
@@ -26,7 +26,7 @@ Running an `online-mode=false` server normally lets anyone impersonate another p
 | --- | :---: | --- |
 | **Mojang / Premium** | No | Verified automatically against Mojang's session server |
 | **Offline / Cracked** | Yes *(CobbleAuth)* | Signed automatically with a private key stored on their device |
-| **Bedrock (Geyser + Floodgate)** | No | Verified through Floodgate — Java clients can't spoof Bedrock names |
+| **Bedrock (Geyser + Floodgate)** | No | Verified through Floodgate so Java clients cannot spoof Bedrock names |
 
 - **Keeps inventories & skins safe:** UUIDs stay consistent even if a player changes their username.
 - **No passwords stored anywhere:** Servers only store public keys; optional passphrases lock your local key file (`client.key`) in-game.
@@ -52,7 +52,7 @@ Running an `online-mode=false` server normally lets anyone impersonate another p
 ### For Offline / Cracked Players
 
 1. Install **CobbleAuth** on your client (Fabric or NeoForge).
-2. Join the server — your device key is created and enrolled automatically.
+2. Join the server: your device key is created and enrolled automatically.
 3. Click the **CobbleAuth** button on the Multiplayer screen anytime to add a passphrase or manage server pins.
 
 ---
@@ -80,6 +80,12 @@ Requires **JDK 25**:
 ```
 
 Built jars are output to `versions/26.3-fabric/build/libs/` and `versions/26.3-neoforge/build/libs/`.
+
+---
+
+## Usage of AI
+
+AI is mainly used for code reviews, documentation, and cleaning up frustrated debugging comments (replacing classic "pray to God this works" notes with actual explanations).
 
 ---
 

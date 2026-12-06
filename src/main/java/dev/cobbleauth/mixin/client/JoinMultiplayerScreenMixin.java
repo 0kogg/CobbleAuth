@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Adds an CobbleAuth keystore and pin management button to the Multiplayer screen. */
+/** Adds a CobbleAuth keystore and pin management button to the Multiplayer screen. */
 @Mixin(JoinMultiplayerScreen.class)
 public abstract class JoinMultiplayerScreenMixin extends Screen {
     private Button cobbleauth$button;
