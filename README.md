@@ -44,7 +44,7 @@ Running an `online-mode=false` server normally lets anyone impersonate another p
    online-mode=false
    enforce-secure-profile=false
    ```
-3. Start the server! By default, first-time players enroll automatically (`auto_enroll=true`), or you can enable `whitelist_gate=true` in `config/cobbleauth.properties` to require approval.
+3. Start the server! By default, first-time players enroll automatically (`auto_enroll=true`). To lock the server down with a traditional whitelist, run `/cawhitelist on` and `/cawhitelist add <player>` (works for both offline/cracked and Mojang usernames, and syncs `whitelist_gate=true` with `whitelist.json`).
 
 > [!TIP]
 > Running into chat-signing issues on mixed servers? [No Chat Reports](https://modrinth.com/mod/no-chat-reports) is a great optional companion.
@@ -68,6 +68,7 @@ Running an `online-mode=false` server normally lets anyone impersonate another p
 | Command | Who | What it does |
 | --- | --- | --- |
 | `/cobbleauth mydevices` | Players | View, label, or revoke your own enrolled devices |
+| `/cawhitelist <on\|off\|add\|remove\|list\|reload>` | Ops | Traditional whitelist command (`add <name> [key\|premium]`, synced with `whitelist_gate` & `whitelist.json`; alias `/cobbleauth whitelist`) |
 | `/cobbleauth list` · `info <player>` | Ops | Inspect accounts, UUIDs, and aliases |
 | `/cobbleauth pending` · `approve` · `deny` | Ops | Manage pending players (with clickable chat buttons) |
 | `/cobbleauth reclaim <name>` | Ops | Return a squatted username to its verified Mojang owner |

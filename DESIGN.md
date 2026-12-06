@@ -50,8 +50,8 @@ Mode (`premium` | `key` | `floodgate`) is locked at registration and only change
 
 ## Cracked path, handshake, and optional link encryption
 
-- Each **device** generates an Ed25519 keypair (`client.key` written atomically with `0600` on POSIX, optionally encrypted with PBKDF2-HMAC-SHA256 + AES-GCM via `COBBLEAUTH_KEYSTORE_PASSPHRASE` or in-game passphrase prompt).
-- Server stores only **public keys** and per-device metadata (`label`, `lastIp`, `lastSeen`, `enrolledAt`).
+- Each **device** generates an Ed25519 keypair (`client.key` written atomically with `0600` on POSIX; wrapped automatically via `OsKeyring` on Linux Secret Service / KWallet / macOS Keychain / Windows DPAPI when available, or optionally stored via `passphrase`, `<gameDir>/cobbleauth-DoNotCopyThisFolder/`, or a custom `manual` path configured in `cobbleauth-client.properties`).
+- Server stores only **public keys** and per-device metadata (`label`, `lastIp`, `lastSeen`, `enrolledAt`). Whitelist enforcement (`whitelist_gate` / `white-list=true` via `WhitelistSupport` and `/cawhitelist`) updates renamed whitelisted profiles cleanly without re-adding unwhitelisted players.
 - Server holds a long-term Ed25519 identity key (`server.key`, `0600` on POSIX). Operators can distribute out-of-band pins via `/cobbleauth fingerprint [host]` (`cobbleauth://pin?host=...&fp=...` and `<host>#cobbleauth=<fp>`). Clients key pins by normalized `host:port` (never bare `serverId`) and show an explicit re-pin confirmation screen on key mismatch.
 - Login handshake (see [docs/PROTOCOL.md](docs/PROTOCOL.md)):
   1. server sends `cobbleauth:challenge` (nonce, server ID, server key, timestamp, signature, optional ephemeral X25519 key)

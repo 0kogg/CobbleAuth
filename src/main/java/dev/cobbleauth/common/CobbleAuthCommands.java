@@ -8,6 +8,7 @@ import static net.minecraft.commands.Commands.literal;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import dev.cobbleauth.api.CobbleAuthApi;
 import dev.cobbleauth.api.KeyRevoked;
@@ -38,6 +39,10 @@ public final class CobbleAuthCommands {
     private static final SuggestionProvider<CommandSourceStack> ACCOUNT_SUGGESTIONS =
             (ctx, builder) -> SharedSuggestionProvider.suggest(
                     CobbleAuth.accounts().all().stream().map(a -> a.name), builder);
+
+    private static final SuggestionProvider<CommandSourceStack> WHITELIST_SUGGESTIONS =
+            (ctx, builder) -> SharedSuggestionProvider.suggest(
+                    List.of(ctx.getSource().getServer().getPlayerList().getWhiteListNames()), builder);
 
     private CobbleAuthCommands() {
     }
@@ -231,7 +236,41 @@ public final class CobbleAuthCommands {
                                         .then(argument("filename", StringArgumentType.word())
                                                 .executes(ctx -> importUsernames(
                                                         ctx.getSource(),
-                                                        StringArgumentType.getString(ctx, "filename")))))));
+                                                        StringArgumentType.getString(ctx, "filename"))))))
+                        .then(buildWhitelistCommand("whitelist")));
+
+        dispatcher.register(buildWhitelistCommand("cawhitelist"));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildWhitelistCommand(String root) {
+        return literal(root)
+                .requires(hasPermission(LEVEL_OWNERS))
+                .executes(ctx -> whitelistStatus(ctx.getSource()))
+                .then(literal("status").executes(ctx -> whitelistStatus(ctx.getSource())))
+                .then(literal("on").executes(ctx -> whitelistToggle(ctx.getSource(), true)))
+                .then(literal("off").executes(ctx -> whitelistToggle(ctx.getSource(), false)))
+                .then(literal("list").executes(ctx -> whitelistList(ctx.getSource())))
+                .then(literal("reload").executes(ctx -> whitelistReload(ctx.getSource())))
+                .then(literal("add")
+                        .then(argument("player", StringArgumentType.word())
+                                .executes(ctx -> whitelistAdd(
+                                        ctx.getSource(),
+                                        StringArgumentType.getString(ctx, "player"),
+                                        null))
+                                .then(literal("key").executes(ctx -> whitelistAdd(
+                                        ctx.getSource(),
+                                        StringArgumentType.getString(ctx, "player"),
+                                        Accounts.Mode.KEY)))
+                                .then(literal("premium").executes(ctx -> whitelistAdd(
+                                        ctx.getSource(),
+                                        StringArgumentType.getString(ctx, "player"),
+                                        Accounts.Mode.PREMIUM)))))
+                .then(literal("remove")
+                        .then(argument("player", StringArgumentType.word())
+                                .suggests(WHITELIST_SUGGESTIONS)
+                                .executes(ctx -> whitelistRemove(
+                                        ctx.getSource(),
+                                        StringArgumentType.getString(ctx, "player")))));
     }
 
     public static void notifyEnrollment(
@@ -292,7 +331,8 @@ public final class CobbleAuthCommands {
                         + "  /cobbleauth metrics\n"
                         + "  /cobbleauth audit [count] [filter]\n"
                         + "  /cobbleauth export [include-key]\n"
-                        + "  /cobbleauth import <whitelist | usernames <filename>>"),
+                        + "  /cobbleauth import <whitelist | usernames <filename>>\n"
+                        + "  /cawhitelist <on|off|list|add <name>|remove <name>|reload|status>"),
                 false);
         return 1;
     }
@@ -1171,6 +1211,156 @@ public final class CobbleAuthCommands {
         var whitelist = source.getServer().getPlayerList().getWhiteList();
         whitelist.remove(whitelistId(account));
         whitelist.save();
+    }
+
+    private static int whitelistStatus(CommandSourceStack source) {
+        MinecraftServer server = source.getServer();
+        boolean vanillaOn = server.isUsingWhitelist();
+        boolean gateOn = CobbleAuth.whitelistGateEnabled();
+        int count = server.getPlayerList().getWhiteListNames().length;
+        source.sendSuccess(() -> Component.literal(
+                "[CobbleAuth] Whitelist status: " + (vanillaOn && gateOn ? "ON" : (vanillaOn || gateOn ? "PARTIAL" : "OFF"))
+                        + "\n  vanilla white-list=" + (vanillaOn ? "on" : "off")
+                        + "\n  cobbleauth whitelist_gate=" + (gateOn ? "true" : "false")
+                        + "\n  whitelisted players=" + count),
+                false);
+        return 1;
+    }
+
+    private static int whitelistToggle(CommandSourceStack source, boolean enabled) {
+        MinecraftServer server = source.getServer();
+        try {
+            CobbleAuth.setWhitelistGate(enabled);
+            server.setUsingWhitelist(enabled);
+            if (enabled) {
+                server.kickUnlistedPlayers();
+            }
+            CobbleAuth.audit().record(enabled ? "whitelist_on" : "whitelist_off",
+                    source.getTextName(), "whitelist", enabled ? "enabled" : "disabled");
+            source.sendSuccess(() -> Component.literal(
+                    "[CobbleAuth] Whitelist is now " + (enabled ? "ON" : "OFF")
+                            + " (whitelist_gate=" + enabled + ", vanilla whitelist=" + (enabled ? "on" : "off") + ")."),
+                    true);
+            return 1;
+        } catch (IOException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed to update whitelist_gate", e);
+            source.sendFailure(Component.literal("[CobbleAuth] Failed to update whitelist setting: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int whitelistList(CommandSourceStack source) {
+        String[] names = source.getServer().getPlayerList().getWhiteListNames();
+        if (names.length == 0) {
+            source.sendSuccess(() -> Component.literal("[CobbleAuth] The whitelist is empty."), false);
+            return 1;
+        }
+        MutableComponent out = Component.literal("[CobbleAuth] Whitelisted players (" + names.length + "):");
+        for (String name : names) {
+            Accounts.Account acc = CobbleAuth.accounts().byCurrentName(name).orElse(null);
+            String state = acc == null
+                    ? "awaiting first join"
+                    : acc.mode + (acc.mode == Accounts.Mode.KEY ? " keys=" + acc.publicKeys.size() : "");
+            out.append("\n  " + name + " [" + state + "] ")
+                    .append(runAction("[Remove]", "/cawhitelist remove " + name,
+                            "Remove " + name + " from whitelist", ChatFormatting.RED));
+        }
+        source.sendSuccess(() -> out, false);
+        return names.length;
+    }
+
+    private static int whitelistAdd(CommandSourceStack source, String playerName, Accounts.Mode optionalMode) {
+        MinecraftServer server = source.getServer();
+        String trimmed = playerName == null ? "" : playerName.trim();
+        if (trimmed.isEmpty()) {
+            source.sendFailure(Component.literal("[CobbleAuth] Player name cannot be empty."));
+            return 0;
+        }
+        try {
+            Accounts.Account account = CobbleAuth.accounts().byName(trimmed).orElse(null);
+            if (account == null && optionalMode != null) {
+                String uuid = optionalMode == Accounts.Mode.KEY
+                        ? UUID.nameUUIDFromBytes(("OfflinePlayer:" + trimmed).getBytes(StandardCharsets.UTF_8)).toString()
+                        : "";
+                account = CobbleAuth.accounts().create(trimmed, optionalMode, uuid);
+            }
+            boolean added = WhitelistSupport.addToVanillaWhitelist(server, trimmed, account);
+            CobbleAuth.pendingApprovals().byName(trimmed).ifPresent(pending -> {
+                try {
+                    CobbleAuth.pendingApprovals().remove(pending.uuid());
+                } catch (IOException ignored) {
+                }
+            });
+            if (!added) {
+                source.sendSuccess(() -> Component.literal(
+                        "[CobbleAuth] " + trimmed + " is already on the whitelist."), false);
+                return 1;
+            }
+            CobbleAuth.audit().record("whitelist_add", source.getTextName(), trimmed,
+                    optionalMode == null ? "auto-type" : "mode=" + optionalMode);
+            String modeNote = account != null
+                    ? "account=" + account.mode
+                    : (optionalMode != null ? "mode=" + optionalMode : "supports key, premium, or Bedrock on first join");
+            source.sendSuccess(() -> Component.literal(
+                    "[CobbleAuth] Added " + trimmed + " to the whitelist (" + modeNote + ")."), true);
+            return 1;
+        } catch (IOException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed to add " + trimmed + " to whitelist", e);
+            source.sendFailure(Component.literal("[CobbleAuth] Failed to add " + trimmed + ": " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int whitelistRemove(CommandSourceStack source, String playerName) {
+        MinecraftServer server = source.getServer();
+        String trimmed = playerName == null ? "" : playerName.trim();
+        Accounts.Account account = CobbleAuth.accounts().byName(trimmed).orElse(null);
+        try {
+            int removed = WhitelistSupport.removeFromVanillaWhitelist(server, trimmed, account);
+            CobbleAuth.pendingApprovals().byName(trimmed).ifPresent(pending -> {
+                try {
+                    CobbleAuth.pendingApprovals().remove(pending.uuid());
+                } catch (IOException ignored) {
+                }
+            });
+            if (removed == 0) {
+                source.sendFailure(Component.literal(
+                        "[CobbleAuth] " + trimmed + " is not on the whitelist."));
+                return 0;
+            }
+            if (server.isUsingWhitelist()) {
+                server.kickUnlistedPlayers();
+            }
+            CobbleAuth.audit().record("whitelist_remove", source.getTextName(), trimmed, "removed=" + removed);
+            String extra = account != null
+                    ? " (enrolled device keys kept; run /cobbleauth unauthorize " + account.name + " to delete account)"
+                    : "";
+            source.sendSuccess(() -> Component.literal(
+                    "[CobbleAuth] Removed " + trimmed + " from the whitelist" + extra + "."), true);
+            return 1;
+        } catch (IOException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed to remove " + trimmed + " from whitelist", e);
+            source.sendFailure(Component.literal("[CobbleAuth] Failed to remove " + trimmed + ": " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int whitelistReload(CommandSourceStack source) {
+        MinecraftServer server = source.getServer();
+        try {
+            server.getPlayerList().reloadWhiteList();
+            CobbleAuth.reloadConfig();
+            int count = server.getPlayerList().getWhiteListNames().length;
+            source.sendSuccess(() -> Component.literal(
+                    "[CobbleAuth] Reloaded whitelist (" + count + " entries, whitelist_gate="
+                            + CobbleAuth.whitelistGateEnabled() + ")."),
+                    true);
+            return 1;
+        } catch (IOException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed to reload whitelist", e);
+            source.sendFailure(Component.literal("[CobbleAuth] Failed to reload whitelist: " + e.getMessage()));
+            return 0;
+        }
     }
 
     private static String fingerprintOf(String encodedKey) {

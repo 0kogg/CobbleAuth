@@ -184,4 +184,19 @@ class SecurityHardeningTest {
             assertEquals(3, count);
         }
     }
+
+    @Test
+    void setWhitelistGatePersistsWhilePreservingOtherSettings() throws Exception {
+        Path cfgDir = tempDir.resolve("wg-cfg");
+        CobbleAuth.init(cfgDir);
+        assertFalse(CobbleAuth.whitelistGateEnabled());
+
+        CobbleAuthConfig.setWhitelistGate(cfgDir, true);
+        CobbleAuth.reloadConfig();
+        assertTrue(CobbleAuth.whitelistGateEnabled());
+        assertTrue(CobbleAuth.autoEnroll());
+
+        CobbleAuth.setWhitelistGate(false);
+        assertFalse(CobbleAuth.whitelistGateEnabled());
+    }
 }

@@ -141,6 +141,23 @@ public final class CobbleAuthConfig {
         return parse(props, errorLogger);
     }
 
+    /** Persists {@code whitelist_gate} in {@code cobbleauth.properties} while keeping existing settings. */
+    public static void setWhitelistGate(Path directory, boolean enabled) throws IOException {
+        if (directory == null) {
+            return;
+        }
+        Files.createDirectories(directory);
+        Path file = directory.resolve("cobbleauth.properties");
+        Properties props = Files.exists(file) ? new Properties() : defaultProperties();
+        if (Files.exists(file)) {
+            try (InputStream in = Files.newInputStream(file)) {
+                props.load(in);
+            }
+        }
+        props.setProperty("whitelist_gate", Boolean.toString(enabled));
+        StorageFiles.storePropertiesAtomic(file, props, "CobbleAuth configuration");
+    }
+
     public static Values parse(Properties props, Consumer<String> errorLogger) {
         Consumer<String> log = errorLogger != null
                 ? errorLogger

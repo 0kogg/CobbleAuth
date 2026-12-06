@@ -38,6 +38,8 @@ whitelist_gate=false
 premium_probe_delay_ms=900
 ```
 
+To use whitelist mode in-game, run `/cawhitelist on` and `/cawhitelist add <player>` (supports offline/cracked and Mojang usernames while keeping `whitelist_gate` synced with `whitelist.json`).
+
 ## Known limitations (`v0.4.0-beta.1`)
 
 - **Direct connections only:** No Velocity or BungeeCord signed forwarding adapter in core.
@@ -58,9 +60,10 @@ Back up these files before upgrading, migrating servers, or editing configs, or 
   - `pending.properties`
   - `cobbleauth.properties`
   - `audit.log`
-- **Client (`config/`):**
-  - `client.key` *(secret, `0600` on POSIX — PBKDF2 + AES-GCM encrypted when protected via in-game passphrase or `COBBLEAUTH_KEYSTORE_PASSPHRASE`)*
+- **Client (`config/` & game folder):**
+  - `client.key` *(secret, `0600` on POSIX — wrapped by OS keyring in `auto`/`os_keyring` mode, PBKDF2 + AES-GCM encrypted in `passphrase` mode, or stored in `<gameDir>/cobbleauth-DoNotCopyThisFolder/` when `keystore_mode=game_folder`)*
   - `client.pub`
+  - `cobbleauth-client.properties`
   - `servers.properties`
 
 Never commit or share `server.key` or `client.key`.

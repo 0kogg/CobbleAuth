@@ -183,6 +183,14 @@ public final class CobbleAuth {
         return config.whitelistGate();
     }
 
+    public static synchronized void setWhitelistGate(boolean enabled) throws IOException {
+        if (configDirectory == null) {
+            throw new IllegalStateException("CobbleAuth config directory not initialized");
+        }
+        CobbleAuthConfig.setWhitelistGate(configDirectory, enabled);
+        loadConfig(configDirectory);
+    }
+
     public static int premiumProbeDelayMillis() {
         return config.premiumProbeDelayMillis();
     }

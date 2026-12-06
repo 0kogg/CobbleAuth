@@ -5,6 +5,7 @@ package dev.cobbleauth.neoforge;
 import dev.cobbleauth.common.CobbleAuthCommands;
 import dev.cobbleauth.common.CompatScan;
 import dev.cobbleauth.common.MixinScanner;
+import dev.cobbleauth.common.WhitelistSupport;
 import dev.cobbleauth.neoforge.client.ClientHandshake;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -50,7 +51,7 @@ public final class NeoForgeEntry {
                 if (!playerList.isUsingWhitelist()) {
                     return true;
                 }
-                return playerList.getWhiteList().isWhiteListed(NameAndId.createOffline(name));
+                return WhitelistSupport.isWhitelistedName(playerList.getWhiteList(), name);
             });
 
             CompatScan.Mode mode = CobbleAuth.compatMode();

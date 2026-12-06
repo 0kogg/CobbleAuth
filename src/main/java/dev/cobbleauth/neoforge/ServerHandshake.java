@@ -13,6 +13,7 @@ import dev.cobbleauth.common.Messages;
 import dev.cobbleauth.common.NettyTransportCipher;
 import dev.cobbleauth.common.ServerHandshakeLogic;
 import dev.cobbleauth.common.TransportCrypto;
+import dev.cobbleauth.common.WhitelistSupport;
 import dev.cobbleauth.mixin.accessor.ConnectionAccessor;
 import dev.cobbleauth.mixin.accessor.ServerLoginAccessor;
 import io.netty.channel.Channel;
@@ -295,17 +296,9 @@ public final class ServerHandshake {
             }
 
             accessor.setAuthenticatedProfile(effective);
-            var server = accessor.getServer();
-            if (server != null) {
-                NameAndId id = new NameAndId(effective.id(), effective.name());
-                var whitelist = server.getPlayerList().getWhiteList();
-                if (!whitelist.isWhiteListed(id)) {
-                    whitelist.add(new UserWhiteListEntry(id));
-                    whitelist.save();
-                }
-            }
+            WhitelistSupport.syncOnLogin(accessor.getServer(), effective, account);
             return null;
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed to apply stable profile", e);
             return null;
         }

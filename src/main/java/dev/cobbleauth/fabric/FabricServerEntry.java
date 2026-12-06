@@ -5,6 +5,7 @@ import dev.cobbleauth.common.CobbleAuth;
 import dev.cobbleauth.common.CobbleAuthCommands;
 import dev.cobbleauth.common.CompatScan;
 import dev.cobbleauth.common.MixinScanner;
+import dev.cobbleauth.common.WhitelistSupport;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -36,7 +37,7 @@ public final class FabricServerEntry implements DedicatedServerModInitializer {
                 if (!playerList.isUsingWhitelist()) {
                     return true;
                 }
-                return playerList.getWhiteList().isWhiteListed(NameAndId.createOffline(name));
+                return WhitelistSupport.isWhitelistedName(playerList.getWhiteList(), name);
             });
 
             CompatScan.Mode mode = CobbleAuth.compatMode();

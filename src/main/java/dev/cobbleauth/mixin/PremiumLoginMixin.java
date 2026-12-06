@@ -14,6 +14,7 @@ import dev.cobbleauth.common.FloodgatePolicy;
 import dev.cobbleauth.common.GeoIpAdvisor;
 import dev.cobbleauth.common.Messages;
 import dev.cobbleauth.common.PendingApprovals;
+import dev.cobbleauth.common.WhitelistSupport;
 import dev.cobbleauth.mixin.accessor.ConnectionAccessor;
 import io.netty.channel.Channel;
 import io.netty.util.AttributeKey;
@@ -156,7 +157,8 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
             var playerList = server.getPlayerList();
             boolean whitelistActive = playerList.isUsingWhitelist();
             boolean whitelisted = playerList.getWhiteList()
-                    .isWhiteListed(new NameAndId(fg.uuid(), fg.correctUsername()));
+                    .isWhiteListed(new NameAndId(fg.uuid(), fg.correctUsername()))
+                    || WhitelistSupport.isWhitelistedName(playerList.getWhiteList(), fg.correctUsername());
             FloodgatePolicy.Decision decision = FloodgatePolicy.evaluate(
                     fg, remoteIp(), whitelistActive, whitelisted);
             if (decision.action() == FloodgatePolicy.Action.ALLOW) {
@@ -171,7 +173,7 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
                                 "Failed to sync vanilla whitelist after Bedrock rename for " + profile.name(), e);
                     }
                 } else {
-                    cobbleauth$ensureWhitelisted(profile);
+                    WhitelistSupport.syncOnLogin(this.server, profile, decision.account());
                 }
                 if (decision.account() != null) {
                     CobbleAuthApi.fireAuthSucceeded(new AuthSucceeded(
@@ -221,7 +223,7 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
             CobbleAuth.LOGGER.log(System.Logger.Level.DEBUG,
                     "Using stable profile UUID " + stable + " for " + name);
         }
-        cobbleauth$ensureWhitelisted(effective);
+        WhitelistSupport.syncOnLogin(this.server, effective, account);
         return effective;
     }
 
@@ -287,7 +289,7 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
                             "old=" + oldName);
                 }
                 checkGeoAnomaly(byUuid, ip);
-                cobbleauth$ensureWhitelisted(profile);
+                WhitelistSupport.syncOnLogin(this.server, profile, byUuid);
                 CobbleAuth.stats().recordAuthSuccess();
                 CobbleAuthApi.fireAuthSucceeded(new AuthSucceeded(
                         byUuid.internalId, byUuid.name, mojangUuid,
@@ -323,7 +325,7 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
                                 "old=" + oldName);
                     }
                     checkGeoAnomaly(byName, ip);
-                    cobbleauth$ensureWhitelisted(profile);
+                    WhitelistSupport.syncOnLogin(this.server, profile, byName);
                     CobbleAuth.stats().recordAuthSuccess();
                     CobbleAuthApi.fireAuthSucceeded(new AuthSucceeded(
                             byName.internalId, byName.name, mojangUuid,
@@ -370,14 +372,14 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
 
         if (!CobbleAuth.whitelistGateEnabled()
                 || (server.getPlayerList().isUsingWhitelist()
-                        && server.getPlayerList().getWhiteList().isWhiteListed(new NameAndId(profile.id(), profile.name())))) {
+                        && WhitelistSupport.isWhitelisted(server, profile, null))) {
             try {
                 Accounts.Account created = CobbleAuth.accounts().create(
                         profile.name(), Accounts.Mode.PREMIUM, mojangUuid);
                 CobbleAuth.pendingApprovals().remove(mojangUuid);
                 CobbleAuth.audit().record("premium_auto_bind", created.internalId, profile.name(), mojangUuid);
                 checkGeoAnomaly(created, ip);
-                cobbleauth$ensureWhitelisted(profile);
+                WhitelistSupport.syncOnLogin(this.server, profile, created);
                 CobbleAuth.stats().recordPremiumAutoBind();
                 CobbleAuth.stats().recordAuthSuccess();
                 CobbleAuthApi.firePremiumBound(new PremiumBound(
@@ -442,22 +444,6 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
             return !profile.id().equals(NameAndId.createOffline(rawName).id());
         } catch (RuntimeException e) {
             return false;
-        }
-    }
-
-    private void cobbleauth$ensureWhitelisted(GameProfile profile) {
-        try {
-            NameAndId id = new NameAndId(profile.id(), profile.name());
-            var whitelist = server.getPlayerList().getWhiteList();
-            if (!whitelist.isWhiteListed(id)) {
-                whitelist.add(new UserWhiteListEntry(id));
-                whitelist.save();
-                CobbleAuth.LOGGER.log(System.Logger.Level.DEBUG,
-                        "Synced vanilla whitelist for " + profile.name());
-            }
-        } catch (IOException | RuntimeException e) {
-            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR,
-                    "Failed to sync vanilla whitelist for " + profile.name(), e);
         }
     }
 
