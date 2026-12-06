@@ -54,7 +54,12 @@ Running an `online-mode=false` server normally lets anyone impersonate another p
 1. Install **CobbleAuth** on your client (Fabric with **Fabric API** required, or NeoForge).
    - **Recommended client mods:** [Cloth Config](https://modrinth.com/mod/cloth-config) (for the primary client config UI, with a built-in fallback screen if absent) and [Mod Menu](https://modrinth.com/mod/modmenu) on Fabric.
 2. Join the server: your device key is created and enrolled automatically.
-3. Open the **CobbleAuth** client GUI from the Multiplayer screen, **Mod Menu** (Fabric), or **Mods > Config** (NeoForge) anytime to manage your pinned servers and client settings (`config/cobbleauth-client.properties`).
+3. Open the **CobbleAuth** client GUI from the Multiplayer screen, **Mod Menu** (Fabric), or **Mods > Config** (NeoForge) anytime to manage your keystore mode (`auto` OS keyring, `game_folder`, `passphrase`, `manual`), pinned servers, and client settings (`config/cobbleauth-client.properties`).
+
+> [!CAUTION]
+> - **Never share `client.key`, `server.key`, or `cobbleauth-DoNotCopyThisFolder/`:** Anyone who gets `client.key` can sign in as you on enrolled servers. Strip `config/client.key`, `cobbleauth-DoNotCopyThisFolder/`, and `config/server.key` before zipping or sharing modpacks, instances, or backups.
+> - **Do not blindly accept key changes:** If you see a **Server Key Changed** warning, only click **Accept New Pin** if the server owner actually announced a `server.key` rotation.
+> - **Direct server connections & beta notice:** CobbleAuth is in beta (`0.4.0-beta.1`) and targets direct Fabric/NeoForge connections (no Velocity or BungeeCord forwarding adapter in core). Back up `config/` or run `/cobbleauth export` before upgrading.
 
 ---
 
