@@ -5,6 +5,7 @@
   "server": [
     "PremiumLoginMixin",
     "LoginAuthFallbackMixin",
+    "accessor.ConnectionAccessor",
     "accessor.ServerLoginAccessor"
   ],
   "client": [

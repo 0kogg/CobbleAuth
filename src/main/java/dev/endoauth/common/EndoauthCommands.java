@@ -15,6 +15,7 @@ import java.security.GeneralSecurityException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -289,6 +290,9 @@ public final class EndoauthCommands {
                     .append("\n  mode=").append(account.mode)
                     .append("\n  profileUuid=").append(account.profileUuid.isEmpty() ? "<pending>" : account.profileUuid)
                     .append("\n  allowNextDeviceEnroll=").append(account.allowNextDeviceEnroll);
+            if (account.floodgateXuid != null && !account.floodgateXuid.isEmpty()) {
+                out.append("\n  xuid=").append(account.floodgateXuid);
+            }
             if (!account.aliases.isEmpty()) {
                 out.append("\n  aliases=").append(String.join(",", account.aliases));
             }
@@ -305,12 +309,16 @@ public final class EndoauthCommands {
                 .or(() -> Endoauth.pendingApprovals().byName(target))
                 .orElse(null);
         if (pending != null) {
-            source.sendSuccess(() -> Component.literal(
-                    "[Endoauth] Pending approval " + pending.name()
-                            + "\n  uuid=" + pending.uuid()
-                            + "\n  ip=" + pending.ip()
-                            + "\n  created=" + formatEpoch(pending.createdEpochMillis())),
-                    false);
+            StringBuilder out = new StringBuilder("[Endoauth] Pending approval ")
+                    .append(pending.name())
+                    .append("\n  mode=").append(pending.mode())
+                    .append("\n  uuid=").append(pending.uuid())
+                    .append("\n  ip=").append(pending.ip())
+                    .append("\n  created=").append(formatEpoch(pending.createdEpochMillis()));
+            if (pending.xuid() != null && !pending.xuid().isEmpty()) {
+                out.append("\n  xuid=").append(pending.xuid());
+            }
+            source.sendSuccess(() -> Component.literal(out.toString()), false);
             return 1;
         }
 
@@ -685,12 +693,16 @@ public final class EndoauthCommands {
     private static int pending(CommandSourceStack source) {
         var pending = Endoauth.pendingApprovals().all();
         if (pending.isEmpty()) {
-            source.sendSuccess(() -> Component.literal("[Endoauth] No pending premium approvals."), false);
+            source.sendSuccess(() -> Component.literal("[Endoauth] No pending approvals."), false);
             return 1;
         }
-        MutableComponent out = Component.literal("[Endoauth] Pending premium approvals (" + pending.size() + "):");
+        MutableComponent out = Component.literal("[Endoauth] Pending approvals (" + pending.size() + "):");
         for (var entry : pending) {
-            out.append("\n  " + entry.name() + " uuid=" + entry.uuid() + " ip=" + entry.ip() + " ")
+            String xuidPart = (entry.xuid() != null && !entry.xuid().isEmpty())
+                    ? " xuid=" + entry.xuid()
+                    : "";
+            out.append("\n  " + entry.name() + " [" + entry.mode() + "] uuid=" + entry.uuid()
+                            + xuidPart + " ip=" + entry.ip() + " ")
                     .append(runAction("[Approve]", "/endoauth approve " + entry.uuid(),
                             "Approve " + entry.name(), ChatFormatting.GREEN))
                     .append(" ")
@@ -706,7 +718,7 @@ public final class EndoauthCommands {
                 .or(() -> Endoauth.pendingApprovals().byName(target))
                 .orElse(null);
         if (pending == null) {
-            source.sendFailure(Component.literal("[Endoauth] No pending premium approval for " + target));
+            source.sendFailure(Component.literal("[Endoauth] No pending approval for " + target));
             return 0;
         }
         if (Endoauth.accounts().byProfileUuid(pending.uuid()).isPresent()) {
@@ -719,17 +731,25 @@ public final class EndoauthCommands {
             return 0;
         }
         try {
+            Accounts.Mode mode = pending.mode() == null ? Accounts.Mode.PREMIUM : pending.mode();
             Accounts.Account account = Endoauth.accounts().create(
-                    pending.name(), Accounts.Mode.PREMIUM, pending.uuid());
+                    pending.name(), mode, pending.uuid());
+            if (mode == Accounts.Mode.FLOODGATE && pending.xuid() != null && !pending.xuid().isEmpty()) {
+                Endoauth.accounts().setFloodgateXuid(account, pending.xuid());
+            }
             syncWhitelistAdd(source, account);
             Endoauth.pendingApprovals().remove(pending.uuid());
-            Endoauth.audit().record("approve_premium", source.getTextName(), pending.name(),
-                    "uuid=" + pending.uuid() + " id=" + account.internalId);
+            String auditAction = mode == Accounts.Mode.FLOODGATE ? "approve_floodgate" : "approve_premium";
+            Endoauth.audit().record(auditAction, source.getTextName(), pending.name(),
+                    "uuid=" + pending.uuid() + " id=" + account.internalId
+                            + (mode == Accounts.Mode.FLOODGATE && pending.xuid() != null
+                                    ? " xuid=" + pending.xuid() : ""));
+            String label = mode.name().toLowerCase(Locale.ROOT);
             source.sendSuccess(() -> Component.literal(
-                    "[Endoauth] Approved premium " + pending.name() + " (" + pending.uuid() + ")"), true);
+                    "[Endoauth] Approved " + label + " " + pending.name() + " (" + pending.uuid() + ")"), true);
             return 1;
         } catch (IOException e) {
-            Endoauth.LOGGER.log(System.Logger.Level.ERROR, "Failed to approve pending premium " + target, e);
+            Endoauth.LOGGER.log(System.Logger.Level.ERROR, "Failed to approve pending entry " + target, e);
             source.sendFailure(Component.literal("[Endoauth] Failed to approve " + target));
             return 0;
         }
@@ -740,17 +760,20 @@ public final class EndoauthCommands {
                 .or(() -> Endoauth.pendingApprovals().byName(target))
                 .orElse(null);
         if (pending == null) {
-            source.sendFailure(Component.literal("[Endoauth] No pending premium approval for " + target));
+            source.sendFailure(Component.literal("[Endoauth] No pending approval for " + target));
             return 0;
         }
         try {
+            Accounts.Mode mode = pending.mode() == null ? Accounts.Mode.PREMIUM : pending.mode();
+            String label = mode.name().toLowerCase(Locale.ROOT);
+            String auditAction = mode == Accounts.Mode.FLOODGATE ? "deny_floodgate" : "deny_premium";
             Endoauth.pendingApprovals().remove(pending.uuid());
-            Endoauth.audit().record("deny_premium", source.getTextName(), pending.name(), "uuid=" + pending.uuid());
+            Endoauth.audit().record(auditAction, source.getTextName(), pending.name(), "uuid=" + pending.uuid());
             source.sendSuccess(() -> Component.literal(
-                    "[Endoauth] Denied pending premium " + pending.name() + " (" + pending.uuid() + ")."), true);
+                    "[Endoauth] Denied pending " + label + " " + pending.name() + " (" + pending.uuid() + ")."), true);
             return 1;
         } catch (IOException e) {
-            Endoauth.LOGGER.log(System.Logger.Level.ERROR, "Failed to deny pending premium " + target, e);
+            Endoauth.LOGGER.log(System.Logger.Level.ERROR, "Failed to deny pending entry " + target, e);
             source.sendFailure(Component.literal("[Endoauth] Failed to remove pending entry for " + target));
             return 0;
         }

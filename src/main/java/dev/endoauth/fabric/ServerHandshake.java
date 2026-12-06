@@ -5,6 +5,7 @@ import dev.endoauth.common.Accounts;
 import dev.endoauth.common.Crypto;
 import dev.endoauth.common.Endoauth;
 import dev.endoauth.common.EndoauthCommands;
+import dev.endoauth.common.FloodgateLoginState;
 import dev.endoauth.common.Messages;
 import dev.endoauth.common.Verifier;
 import dev.endoauth.mixin.accessor.ServerLoginAccessor;
@@ -41,6 +42,9 @@ public final class ServerHandshake {
         ServerLoginConnectionEvents.QUERY_START.register((handler, server, sender, synchronizer) -> {
             Connection connection = ((ServerLoginPacketListenerImplAccessor) handler).getConnection();
             if (connection == null || !connection.isConnected()) {
+                return;
+            }
+            if (((FloodgateLoginState) (Object) handler).endoauth$isFloodgateVerified()) {
                 return;
             }
 

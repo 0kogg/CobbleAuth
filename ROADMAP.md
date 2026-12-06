@@ -211,16 +211,21 @@ Design constraints:
 
 Tasks:
 
-- [ ] Add a runtime test environment with Geyser + Floodgate for MC 26.3 (Fabric first).
-- [ ] Add a `FLOODGATE`/`BEDROCK` mode or a verified-identity flag that skips `hasJoined`
+- [x] Add a runtime test environment with Geyser + Floodgate for MC 26.3 (Fabric first).
+- [x] Add a `FLOODGATE`/`BEDROCK` mode or a verified-identity flag that skips `hasJoined`
       and key challenge only for connections Floodgate positively identifies.
-- [ ] Handle whitelist sync, pending approval, skins/capes, chat signing, and `enforce-secure-profile`
+- [x] Handle whitelist sync, pending approval, skins/capes, chat signing, and `enforce-secure-profile`
       interactions for Bedrock clients.
-- [ ] Prove a cracked Java client cannot spoof a Floodgate identity or claim a Bedrock name.
+- [x] Prove a cracked Java client cannot spoof a Floodgate identity or claim a Bedrock name.
 
 Acceptance: a Bedrock client joins a mixed server without Endoauth installed, binds to the
 correct Floodgate UUID, survives a Gamertag/display-name change, and cannot be impersonated
 by a Java client using the same display name.
+*(Verified with 7 `FloodgatePolicyTest` + 14 `CompatScanTest` unit tests per loader (48 total/loader) and
+standalone Fabric `26.3` (`0.20.1`) + NeoForge `26.3.0.101` runtime scenarios `F1`–`F7` against
+Floodgate `2.2.7-b69` + Geyser `2.12.1-b1318`, including `floodgate_mode=enforce|shadow|off`,
+Gamertag rename, `white-list=true` + `whitelist_gate=true` pending/approve, Java anti-spoof
+blocks, and `enforce-secure-profile=true` strict preflight abort.)*
 
 ## Phase 5 — Abuse, privacy, and transport (v0.3.x–v1.0)
 
@@ -285,9 +290,9 @@ Small, concrete tickets worth doing alongside the phases above:
 - **Dependency and release automation.** Dependabot/Renovate for GitHub Actions + Gradle deps,
   SBOM generation on releases, and jar signing (e.g. minisign/signatures published next to jars).
   Verify one CI build from a clean checkout produces the same jar names as a local build.
-- **Floodgate shadow mode first.** Before enforcing Floodgate routing, ship detect-and-log-only
-  mode: record detected Floodgate UUIDs/display names in compat/audit output, prove no Java
-  client can spoof them, then flip enforcement on.
+- **Floodgate shadow mode first (done in Phase 4).** Shipped `floodgate_mode=enforce|shadow|off`
+  (`floodgate_shadow` audit + compat report status), proved Java clients cannot spoof Floodgate
+  accounts, and verified both `shadow` and `enforce` in runtime scenarios `F1`–`F7`.
 - **NeoForge whitelist interim workaround (superseded).** Resolved in Phase 1 by moving NeoForge
   proofs into the login phase (`ServerLoginQueryMixin`) before `PlayerList.canPlayerLogin`.
 - **Client keystore dedupe (done in Phase 1).** Merged Fabric and NeoForge client keystore/pin code

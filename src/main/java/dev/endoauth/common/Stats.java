@@ -14,6 +14,9 @@ public final class Stats {
     private final LongAdder enrollments = new LongAdder();
     private final LongAdder premiumAutoBinds = new LongAdder();
     private final LongAdder premiumPending = new LongAdder();
+    private final LongAdder floodgateLogins = new LongAdder();
+    private final LongAdder floodgateAutoBinds = new LongAdder();
+    private final LongAdder floodgatePending = new LongAdder();
     private final LongAdder reloads = new LongAdder();
     private final ConcurrentHashMap<String, LongAdder> failuresByReason = new ConcurrentHashMap<>();
 
@@ -50,6 +53,18 @@ public final class Stats {
         premiumPending.increment();
     }
 
+    public void recordFloodgateLogin() {
+        floodgateLogins.increment();
+    }
+
+    public void recordFloodgateAutoBind() {
+        floodgateAutoBinds.increment();
+    }
+
+    public void recordFloodgatePending() {
+        floodgatePending.increment();
+    }
+
     public void recordReload() {
         reloads.increment();
     }
@@ -82,6 +97,18 @@ public final class Stats {
         return premiumPending.sum();
     }
 
+    public long floodgateLogins() {
+        return floodgateLogins.sum();
+    }
+
+    public long floodgateAutoBinds() {
+        return floodgateAutoBinds.sum();
+    }
+
+    public long floodgatePending() {
+        return floodgatePending.sum();
+    }
+
     public long reloads() {
         return reloads.sum();
     }
@@ -100,6 +127,9 @@ public final class Stats {
         out.append("\n  key_fallbacks: ").append(keyFallbacks());
         out.append("\n  premium_auto_binds: ").append(premiumAutoBinds());
         out.append("\n  premium_pending: ").append(premiumPending());
+        out.append("\n  floodgate_logins: ").append(floodgateLogins());
+        out.append("\n  floodgate_auto_binds: ").append(floodgateAutoBinds());
+        out.append("\n  floodgate_pending: ").append(floodgatePending());
         out.append("\n  rate_limited: ").append(rateLimited());
         out.append("\n  config_reloads: ").append(reloads());
         Map<String, Long> failures = failuresByReason();

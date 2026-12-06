@@ -70,6 +70,7 @@ public final class CompatScan {
             String ncrVersion,
             boolean floodgatePresent,
             String floodgateVersion,
+            FloodgateBridge.Mode floodgateMode,
             boolean skinRestorerPresent,
             String skinRestorerVersion,
             List<String> conflicts,
@@ -122,10 +123,13 @@ public final class CompatScan {
             out.append("\n  enforce-secure-profile: ").append(enforceSecureProfile);
             if (!enforceSecureProfile) {
                 out.append(" [OK]");
-            } else if (!onlineMode && !ncrPresent) {
-                out.append(" [ERROR] set false for mixed/key servers (nochatreports absent)");
-            } else if (!onlineMode) {
-                out.append(" [WARN] nochatreports present, but enforce-secure-profile=false is still recommended for mixed/key servers");
+            } else if ((!onlineMode || floodgatePresent) && !ncrPresent) {
+                out.append(" [ERROR] ")
+                        .append(floodgatePresent
+                                ? "set false for mixed/key/Bedrock (Floodgate) servers (nochatreports absent)"
+                                : "set false for mixed/key servers (nochatreports absent)");
+            } else if (!onlineMode || floodgatePresent) {
+                out.append(" [WARN] nochatreports present, but enforce-secure-profile=false is still recommended for mixed/key/Bedrock servers");
             } else {
                 out.append(" [WARN] blocks key/cracked clients if online-mode is disabled");
             }
@@ -136,10 +140,13 @@ public final class CompatScan {
             out.append("\n  floodgate: ");
             if (!floodgatePresent) {
                 out.append("absent");
-            } else if (floodgateVersion != null && !floodgateVersion.isBlank()) {
-                out.append("present ").append(floodgateVersion);
             } else {
-                out.append("present (detected via API)");
+                if (floodgateVersion != null && !floodgateVersion.isBlank()) {
+                    out.append("present ").append(floodgateVersion);
+                } else {
+                    out.append("present (detected via API)");
+                }
+                out.append(" [mode=").append(floodgateMode.configValue()).append("]");
             }
 
             out.append("\n  skinrestorer: ");
@@ -210,7 +217,16 @@ public final class CompatScan {
     private static final Set<String> SAFE_COMPANION_IDS = Set.of(
             "nochatreports",
             "skinrestorer",
-            "skinsrestorer");
+            "skinsrestorer",
+            "floodgate",
+            "floodgate-fabric",
+            "floodgate-neoforge",
+            "floodgate_fabric",
+            "floodgate_neoforge",
+            "geyser-fabric",
+            "geyser-neoforge",
+            "geyser_fabric",
+            "geyser_neoforge");
 
     private static final Set<String> AUTH_CONFLICT_IDS = Set.of(
             "shauth",
@@ -274,7 +290,22 @@ public final class CompatScan {
             List<ModInfo> mods,
             List<MixinFinding> rawMixinFindings,
             boolean floodgateClassPresent) {
+        return evaluate(loader, mode, onlineMode, enforceSecureProfile, mods, rawMixinFindings,
+                floodgateClassPresent, FloodgateBridge.Mode.ENFORCE);
+    }
+
+    public static Report evaluate(
+            String loader,
+            Mode mode,
+            boolean onlineMode,
+            boolean enforceSecureProfile,
+            List<ModInfo> mods,
+            List<MixinFinding> rawMixinFindings,
+            boolean floodgateClassPresent,
+            FloodgateBridge.Mode floodgateMode) {
         Mode effectiveMode = mode == null ? Mode.WARN : mode;
+        FloodgateBridge.Mode effectiveFloodgateMode =
+                floodgateMode == null ? FloodgateBridge.Mode.ENFORCE : floodgateMode;
         String normalizedLoader = loader == null ? "unknown" : loader;
         if (effectiveMode == Mode.OFF) {
             return new Report(
@@ -286,6 +317,7 @@ public final class CompatScan {
                     null,
                     false,
                     null,
+                    effectiveFloodgateMode,
                     false,
                     null,
                     List.of(),
@@ -309,9 +341,16 @@ public final class CompatScan {
             String id = mod.id().toLowerCase(Locale.ROOT);
             if (id.equals("nochatreports")) {
                 ncrVersion = mod.version();
-            } else if (id.equals("floodgate") || id.startsWith("floodgate-")) {
+            } else if (id.equals("floodgate") || id.startsWith("floodgate-") || id.startsWith("floodgate_")) {
                 floodgatePresent = true;
                 floodgateVersion = mod.version();
+                notes.add(mod.id() + " " + nullToDash(mod.version())
+                        + ": Bedrock verification enabled via Floodgate channel identity (mode="
+                        + effectiveFloodgateMode.configValue() + ")");
+            } else if (id.equals("geyser-fabric") || id.equals("geyser-neoforge")
+                    || id.equals("geyser_fabric") || id.equals("geyser_neoforge")) {
+                notes.add(mod.id() + " " + nullToDash(mod.version())
+                        + ": companion Bedrock proxy mixins excluded as known-safe companion");
             } else if (id.equals("skinrestorer") || id.equals("skinsrestorer")) {
                 skinRestorerPresent = true;
                 skinRestorerVersion = mod.version();
@@ -345,18 +384,20 @@ public final class CompatScan {
         }
 
         if (enforceSecureProfile) {
-            if (!onlineMode && ncrVersion == null) {
+            if ((!onlineMode || floodgatePresent) && ncrVersion == null) {
                 findings.add(new Finding(
                         "enforce_secure_profile",
                         Severity.ERROR,
                         "enforce-secure-profile=true",
-                        "set false for mixed/key servers (nochatreports absent)"));
-            } else if (!onlineMode) {
+                        floodgatePresent
+                                ? "set false for mixed/key/Bedrock (Floodgate) servers (nochatreports absent)"
+                                : "set false for mixed/key servers (nochatreports absent)"));
+            } else if (!onlineMode || floodgatePresent) {
                 findings.add(new Finding(
                         "enforce_secure_profile",
                         Severity.WARN,
                         "enforce-secure-profile=true",
-                        "nochatreports present, but enforce-secure-profile=false is still recommended for mixed/key servers"));
+                        "nochatreports present, but enforce-secure-profile=false is still recommended for mixed/key/Bedrock servers"));
             } else {
                 findings.add(new Finding(
                         "enforce_secure_profile",
@@ -408,6 +449,7 @@ public final class CompatScan {
                 ncrVersion,
                 floodgatePresent,
                 floodgateVersion,
+                effectiveFloodgateMode,
                 skinRestorerPresent,
                 skinRestorerVersion,
                 List.copyOf(conflicts),

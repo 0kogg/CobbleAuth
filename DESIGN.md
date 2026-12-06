@@ -40,14 +40,15 @@ Two layers, never conflated:
 2. **Profile UUID** — what goes in the Game Profile:
    - cracked players: the vanilla **offline UUID** derived from their first registered name
    - premium players: their **Mojang UUID** from `hasJoined`
+   - Floodgate (Bedrock) players: their canonical **Floodgate UUID** (`FloodgatePlayer.getCorrectUniqueId()`, or their linked Java Mojang UUID when Floodgate links them to a `PREMIUM` account), with their XUID persisted in `accounts.properties` (`xuid`)
 
 Rationale: keeping vanilla UUID semantics means inventories, claims, homes, permissions and SkinRestorer all keep working. A synthetic UUID in the profile would break every UUID-keyed mod. Our internal ID gives us name-change stability without touching other mods.
 
 Name changes: a cracked player identifies by key, not name. If the login name differs from the stored one, treat it as a rename — update the display name, emit an audit entry, **keep the profile UUID**. Store old names as aliases so old whitelist/ban entries still resolve. If a new player later claims an old name, they get a different profile UUID (we control it), so no data collision.
 
-Premium name changes are detected naturally: `hasJoined` returns the same UUID with a new name.
+Premium name changes are detected naturally: `hasJoined` returns the same UUID with a new name. Floodgate Bedrock Gamertag/display-name changes preserve the canonical Floodgate UUID and update the stored name and aliases similarly.
 
-Mode (`premium` | `key`) is locked at registration and only changed by an explicit, audited migration. Switching modes changes the profile UUID and therefore cannot be transparently remapped across third-party mods.
+Mode (`premium` | `key` | `floodgate`) is locked at registration and only changed by an explicit, audited migration. Switching modes changes the profile UUID and therefore cannot be transparently remapped across third-party mods.
 
 ## Approval modes
 
@@ -147,9 +148,9 @@ Implemented direction:
 ## Storage
 
 - `config/` (explicit `.properties` / line-oriented text files instead of Java `ObjectInputStream` serialization):
-  - config: `endoauth.properties` (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`, `max_devices_per_account`, `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, `redact_kick_reasons`, `server_host`, `compat_mode`)
-  - accounts: `accounts.properties` (internal ID, mode, current name, aliases, profile UUID, `allowNextDeviceEnroll`, public keys + per-device `label`, `lastIp`, `lastSeen`, `enrolledAt`)
-  - pending premium approvals: `pending.properties` (verified Mojang UUID, name, IP, timestamp)
+  - config: `endoauth.properties` (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`, `max_devices_per_account`, `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, `redact_kick_reasons`, `server_host`, `compat_mode`, `floodgate_mode`)
+  - accounts: `accounts.properties` (internal ID, mode, current name, aliases, profile UUID, `xuid` for Floodgate accounts, `allowNextDeviceEnroll`, public keys + per-device `label`, `lastIp`, `lastSeen`, `enrolledAt`)
+  - pending identity approvals: `pending.properties` (verified Mojang or Floodgate UUID, name, IP, timestamp, `mode`, `xuid`)
   - audit log: `audit.log` (tab-separated timestamp, actor, action, target, detail with tab/newline escaping)
   - exports & imports: `exports/endoauth-backup-*.zip` (`/endoauth export [include-key]`) and `imports/<filename>` (`/endoauth import usernames <filename>`)
   - server identity keypair: `server.key` (generated on first run)
@@ -196,14 +197,20 @@ Distinct kick messages are a requirement, not polish.
   automatic first-device enrollment, renamed-key fallback, repeat key login, in-game join,
   whitelist auto-sync, premium pending approval, and premium auto-bind with the gate off.
 
+- Floodgate/Geyser Bedrock verification (`FloodgateBridge`, `FloodgatePolicy`, `PremiumLoginMixin`,
+  `ServerHandshake`): verifies Bedrock connections via Floodgate's Netty channel attribute
+  cross-checked against `FloodgateApi.getInstance().getPlayer(...)` (reflection-only, zero
+  compile-time dependency), binds `FLOODGATE` accounts by canonical Floodgate UUID + persisted
+  `xuid`, skips `hasJoined` and Ed25519 queries only for verified connections (with
+  `floodgate_mode=enforce|shadow|off`), blocks Java `handleHello` attempts on bound or pending
+  Bedrock usernames, and escalates `enforce-secure-profile=true` + Floodgate without No Chat Reports.
+
 ## Deferred
 
 - Out-of-band server fingerprint in invite links (v1 uses TOFU pinning with hard-fail on change).
 - AEAD transport layer: ephemeral X25519 + HKDF-SHA256 → AES-GCM / ChaCha20-Poly1305. Protects gameplay from network observers, **not** from the server. Not E2E between players.
 - Player-to-player encrypted chat: possible with our public-key directory, but destroys chat moderation and breaks every chat-inspecting mod.
 - Proxy support, post-quantum hybrid, metrics, honeypots, shadow-ban, multi-version matrix, signed releases.
-- Full Floodgate/Geyser identity routing (compat scan detects Floodgate presence; Bedrock-specific
-  verified-UUID handling still needs a Floodgate runtime test).
 
 ## Resolved: login phase timing
 

@@ -3,7 +3,14 @@ package dev.endoauth.mixin;
 import com.mojang.authlib.GameProfile;
 import dev.endoauth.common.Accounts;
 import dev.endoauth.common.Endoauth;
+import dev.endoauth.common.FloodgateBridge;
+import dev.endoauth.common.FloodgateLoginState;
+import dev.endoauth.common.FloodgatePolicy;
 import dev.endoauth.common.Messages;
+import dev.endoauth.common.PendingApprovals;
+import dev.endoauth.mixin.accessor.ConnectionAccessor;
+import io.netty.channel.Channel;
+import io.netty.util.AttributeKey;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -32,7 +39,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *   (see LoginAuthFallbackMixin).
  */
 @Mixin(ServerLoginPacketListenerImpl.class)
-public abstract class PremiumLoginMixin {
+public abstract class PremiumLoginMixin implements FloodgateLoginState {
     @Shadow
     private MinecraftServer server;
 
@@ -43,6 +50,12 @@ public abstract class PremiumLoginMixin {
     private String requestedUsername;
 
     private volatile boolean endoauth$disconnected;
+    private volatile boolean endoauth$floodgateVerified;
+
+    @Override
+    public boolean endoauth$isFloodgateVerified() {
+        return this.endoauth$floodgateVerified;
+    }
 
     @Inject(method = "handleHello", at = @At("HEAD"), cancellable = true)
     private void endoauth$rateLimitHello(ServerboundHelloPacket packet, CallbackInfo ci) {
@@ -52,6 +65,32 @@ public abstract class PremiumLoginMixin {
             Endoauth.stats().recordFailure("rate_limited");
             endoauthDisconnect(Messages.kick("rate_limited"));
             ci.cancel();
+            return;
+        }
+        if (server != null && !server.isSingleplayer() && resolveFloodgate() == null) {
+            String claimed = normalize(packet.name());
+            Accounts.Account existing = Endoauth.accounts().byCurrentName(claimed).orElse(null);
+            if (existing != null && existing.mode == Accounts.Mode.FLOODGATE) {
+                Endoauth.limiter().recordFailure(ip);
+                Endoauth.stats().recordFailure("floodgate_only");
+                Endoauth.audit().record("floodgate_spoof_blocked", ip, packet.name(),
+                        "account=" + existing.internalId);
+                endoauthDisconnect(Messages.preAuthMessage("floodgate_only",
+                        "[Endoauth] This username belongs to a Bedrock (Floodgate) account"
+                                + " and cannot be joined from Java."));
+                ci.cancel();
+                return;
+            }
+            PendingApprovals.PendingApproval pending = Endoauth.pendingApprovals().byName(claimed).orElse(null);
+            if (pending != null && pending.mode() == Accounts.Mode.FLOODGATE) {
+                Endoauth.limiter().recordFailure(ip);
+                Endoauth.stats().recordFailure("floodgate_pending");
+                Endoauth.audit().record("floodgate_spoof_blocked", ip, packet.name(),
+                        "pending=" + pending.uuid());
+                endoauthDisconnect(Messages.preAuthMessage("floodgate_pending",
+                        "[Endoauth] That username is awaiting Bedrock (Floodgate) operator approval."));
+                ci.cancel();
+            }
         }
     }
 
@@ -73,6 +112,43 @@ public abstract class PremiumLoginMixin {
     private GameProfile endoauth$applyStableIdentity(GameProfile profile) {
         if (server != null && server.isSingleplayer()) {
             return profile;
+        }
+
+        FloodgateBridge.Identity fg = resolveFloodgate();
+        if (fg != null) {
+            if (profile == null || profile.id() == null || !profile.id().equals(fg.uuid())) {
+                Endoauth.stats().recordFailure("invalid_mode");
+                endoauthDisconnect(Messages.preAuthMessage(
+                        "invalid_mode", "[Endoauth] Floodgate identity mismatch."));
+                return profile;
+            }
+            var playerList = server.getPlayerList();
+            boolean whitelistActive = playerList.isUsingWhitelist();
+            boolean whitelisted = playerList.getWhiteList()
+                    .isWhiteListed(new NameAndId(fg.uuid(), fg.correctUsername()));
+            FloodgatePolicy.Decision decision = FloodgatePolicy.evaluate(
+                    fg, remoteIp(), whitelistActive, whitelisted);
+            if (decision.action() == FloodgatePolicy.Action.ALLOW) {
+                this.endoauth$floodgateVerified = true;
+                if (decision.renamed()) {
+                    try {
+                        var wl = playerList.getWhiteList();
+                        wl.add(new UserWhiteListEntry(new NameAndId(profile.id(), profile.name())));
+                        wl.save();
+                    } catch (IOException | RuntimeException e) {
+                        Endoauth.LOGGER.log(System.Logger.Level.ERROR,
+                                "Failed to sync vanilla whitelist after Bedrock rename for " + profile.name(), e);
+                    }
+                } else {
+                    endoauth$ensureWhitelisted(profile);
+                }
+                return profile;
+            }
+            if (decision.action() == FloodgatePolicy.Action.DENY) {
+                endoauthDisconnect(Messages.preAuthMessage(decision.reasonCode(), decision.detailedMessage()));
+                return profile;
+            }
+            // FloodgateBridge.Mode.SHADOW or OFF falls through to normal Java authentication.
         }
 
         String rawName = requestedUsername;
@@ -240,6 +316,18 @@ public abstract class PremiumLoginMixin {
             Endoauth.LOGGER.log(System.Logger.Level.ERROR,
                     "Failed to sync vanilla whitelist for " + profile.name(), e);
         }
+    }
+
+    private FloodgateBridge.Identity resolveFloodgate() {
+        if (this.connection == null) {
+            return null;
+        }
+        Channel channel = ((ConnectionAccessor) (Object) this.connection).endoauth$getChannel();
+        if (channel == null || !AttributeKey.exists("floodgate-player")) {
+            return null;
+        }
+        Object raw = channel.attr(AttributeKey.valueOf("floodgate-player")).get();
+        return FloodgateBridge.verifyPlayerObject(raw);
     }
 
     private void endoauthDisconnect(Component reason) {

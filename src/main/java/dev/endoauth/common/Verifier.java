@@ -50,9 +50,12 @@ public final class Verifier {
                     Endoauth.limiter().recordFailure(ip);
                     return deny("name_reserved");
                 }
-                if (Endoauth.pendingApprovals().byName(name).isPresent()) {
+                var pendingOpt = Endoauth.pendingApprovals().byName(name);
+                if (pendingOpt.isPresent()) {
                     Endoauth.limiter().recordFailure(ip);
-                    return deny("premium_pending");
+                    return pendingOpt.get().mode() == Accounts.Mode.FLOODGATE
+                            ? deny("floodgate_pending")
+                            : deny("premium_pending");
                 }
                 if (Endoauth.isProbedPremiumNameReserved(name)) {
                     Endoauth.limiter().recordFailure(ip);
@@ -202,6 +205,11 @@ public final class Verifier {
             case "premium_pending" -> "Premium approval pending\n"
                     + "Your premium identity was verified.\n"
                     + "An operator still needs to approve you.";
+            case "floodgate_pending" -> "Bedrock approval pending\n"
+                    + "Your Floodgate identity was verified.\n"
+                    + "An operator still needs to approve you (/endoauth pending).";
+            case "floodgate_only" -> "Bedrock account required\n"
+                    + "This account is bound to Bedrock (Floodgate) and cannot be joined via Java.";
             case "replay", "challenge_mismatch", "bad_signature", "invalid_key", "malformed_proof" ->
                 "Authentication failed\nPlease rejoin and try again.";
             case "internal_error" -> "Authentication failed\n"

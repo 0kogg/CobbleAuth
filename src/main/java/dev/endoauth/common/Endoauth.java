@@ -52,6 +52,7 @@ public final class Endoauth {
     private static boolean redactKickReasons = false;
     private static String serverHost = "";
     private static CompatScan.Mode compatMode = CompatScan.Mode.WARN;
+    private static FloodgateBridge.Mode floodgateMode = FloodgateBridge.Mode.ENFORCE;
 
     private static Predicate<String> autoEnrollGate;
     private static CompatScan.Report compatReport;
@@ -98,6 +99,7 @@ public final class Endoauth {
         redactKickReasons = false;
         serverHost = "";
         compatMode = CompatScan.Mode.WARN;
+        floodgateMode = FloodgateBridge.Mode.ENFORCE;
 
         Path file = directory.resolve("endoauth.properties");
         if (!Files.exists(file)) {
@@ -112,6 +114,7 @@ public final class Endoauth {
             defaults.setProperty("redact_kick_reasons", "false");
             defaults.setProperty("server_host", "");
             defaults.setProperty("compat_mode", "warn");
+            defaults.setProperty("floodgate_mode", "enforce");
             try (OutputStream out = Files.newOutputStream(file)) {
                 defaults.store(out, "Endoauth configuration");
             }
@@ -136,6 +139,9 @@ public final class Endoauth {
         compatMode = CompatScan.Mode.parse(
                 properties.getProperty("compat_mode", "warn"),
                 msg -> LOGGER.log(System.Logger.Level.WARNING, msg));
+        floodgateMode = FloodgateBridge.Mode.parse(
+                properties.getProperty("floodgate_mode", "enforce"),
+                msg -> LOGGER.log(System.Logger.Level.WARNING, msg));
     }
 
     public static synchronized String reloadConfig() throws IOException {
@@ -154,7 +160,8 @@ public final class Endoauth {
                 + "\n  max_enrollments_per_ip_per_hour=" + maxEnrollmentsPerIpPerHour
                 + "\n  redact_kick_reasons=" + redactKickReasons
                 + "\n  server_host=" + (serverHost.isEmpty() ? "<unset>" : serverHost)
-                + "\n  compat_mode=" + compatMode.configValue();
+                + "\n  compat_mode=" + compatMode.configValue()
+                + "\n  floodgate_mode=" + floodgateMode.configValue();
     }
 
     private static int parseClampedInt(String raw, int defaultValue, int min, int max) {
@@ -276,6 +283,10 @@ public final class Endoauth {
         return compatMode;
     }
 
+    public static FloodgateBridge.Mode floodgateMode() {
+        return floodgateMode;
+    }
+
     public static void setAutoEnrollGate(Predicate<String> gate) {
         autoEnrollGate = gate;
     }
@@ -319,7 +330,8 @@ public final class Endoauth {
                 enforceSecureProfile,
                 mods,
                 mixinFindings,
-                CompatScan.isClassPresent("org.geysermc.floodgate.api.FloodgateApi"));
+                CompatScan.isClassPresent("org.geysermc.floodgate.api.FloodgateApi"),
+                floodgateMode);
         compatReport = report;
 
         System.Logger.Level logLevel = report.hasErrors()

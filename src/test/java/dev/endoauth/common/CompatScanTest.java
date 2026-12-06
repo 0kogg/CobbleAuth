@@ -320,6 +320,68 @@ class CompatScanTest {
         assertTrue(formatted.contains("excluded as known-safe companion"));
     }
 
+    @Test
+    void escalatesSecureProfileErrorForFloodgateAndExcludesGeyserFloodgateMixins() {
+        byte[] loginMixin = buildInjectMixin(CD_SERVER_LOGIN, "handleHello", null);
+        List<CompatScan.MixinFinding> raw = List.of(
+                MixinScanner.scanMixinClassBytes(
+                        "floodgate", "2.2.7", "floodgate.mixins.json",
+                        "org.geysermc.floodgate.mod.mixin.ConnectionMixin", loginMixin, false).get(0),
+                MixinScanner.scanMixinClassBytes(
+                        "geyser-fabric", "2.12.1", "geyser.mixins.json",
+                        "org.geysermc.geyser.platform.mod.mixin.server.ServerConnectionListenerMixin",
+                        loginMixin, false).get(0));
+
+        CompatScan.Report okReport = CompatScan.evaluate(
+                "fabric",
+                CompatScan.Mode.STRICT,
+                false,
+                false,
+                List.of(
+                        new CompatScan.ModInfo("floodgate", "2.2.7"),
+                        new CompatScan.ModInfo("geyser-fabric", "2.12.1")),
+                raw,
+                true,
+                FloodgateBridge.Mode.ENFORCE);
+        assertEquals("OK", okReport.verdict());
+        assertFalse(okReport.hasErrors());
+        assertTrue(okReport.mixinFindings().isEmpty());
+        assertTrue(okReport.format().contains("floodgate: present 2.2.7 [mode=enforce]"));
+
+        CompatScan.Report errReport = CompatScan.evaluate(
+                "fabric",
+                CompatScan.Mode.STRICT,
+                true,
+                true,
+                List.of(new CompatScan.ModInfo("floodgate", "2.2.7")),
+                List.of(),
+                true,
+                FloodgateBridge.Mode.ENFORCE);
+        assertEquals("ERROR", errReport.verdict());
+        assertTrue(errReport.hasErrors());
+        assertTrue(errReport.format().contains("enforce-secure-profile: true [ERROR]"));
+
+        assertTrue(CompatScan.isExcludedFromMixinScan("geyser_neoforge"));
+        assertTrue(CompatScan.isExcludedFromMixinScan("floodgate_neoforge"));
+        CompatScan.Report neoReport = CompatScan.evaluate(
+                "neoforge",
+                CompatScan.Mode.STRICT,
+                false,
+                false,
+                List.of(
+                        new CompatScan.ModInfo("floodgate", "2.2.7-SNAPSHOT"),
+                        new CompatScan.ModInfo("geyser_neoforge", "2.12.1-SNAPSHOT")),
+                List.of(MixinScanner.scanMixinClassBytes(
+                        "geyser_neoforge", "2.12.1-SNAPSHOT", "geyser.mixins.json",
+                        "org.geysermc.geyser.platform.mod.mixin.server.ServerConnectionListenerMixin",
+                        loginMixin, false).get(0)),
+                true,
+                FloodgateBridge.Mode.ENFORCE);
+        assertEquals("OK", neoReport.verdict());
+        assertTrue(neoReport.mixinFindings().isEmpty());
+        assertTrue(neoReport.format().contains("geyser_neoforge 2.12.1-SNAPSHOT: companion Bedrock proxy mixins excluded"));
+    }
+
     private static byte[] buildInjectMixin(ClassDesc targetClass, String targetMethod, String atTarget) {
         Annotation atAnnotation = atTarget == null
                 ? Annotation.of(CD_AT, AnnotationElement.ofString("value", "HEAD"))

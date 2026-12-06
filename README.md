@@ -21,13 +21,13 @@ recompile step requires a JDK whose compiler supports `--release 25`.
 
 ## Server setup
 
-For mixed offline/premium servers use `online-mode=false` and `enforce-secure-profile=false`.
+For mixed offline/premium or Bedrock (Geyser + Floodgate) servers use `online-mode=false` and `enforce-secure-profile=false` (even with `online-mode=true`, Floodgate requires `enforce-secure-profile=false` unless No Chat Reports is installed).
 No Chat Reports is an optional suggested companion for setups that hit profile-key/chat-signing
 issues; Endoauth does not hard-depend on it. Runtime defaults live in `config/endoauth.properties`
 (`auto_enroll=true`, `whitelist_gate=false`, `premium_probe_delay_ms=900`, `max_devices_per_account=0`,
 `reserved_names=`, `reserve_probed_premium_names=true`, `max_enrollments_per_ip_per_hour=0`,
-`redact_kick_reasons=false`, `server_host=`, `compat_mode=warn`): like password registration, a first
-key device enrolls automatically and a first verified premium UUID binds automatically unless the
+`redact_kick_reasons=false`, `server_host=`, `compat_mode=warn`, `floodgate_mode=enforce`): like password registration, a first
+key device enrolls automatically and a first verified premium or Floodgate UUID binds automatically unless the
 operator opts into the whitelist gate. Previously authorized accounts always work.
 
 ## Data files & backups
@@ -37,9 +37,9 @@ run `/endoauth export` (owner-only) to generate a snapshot zip under `config/exp
 
 - **Server (`config/`):**
   - `server.key` — server Ed25519 identity keypair (**secret**; only included by `/endoauth export include-key`; rotating it breaks existing client pins unless clients re-pin via invite or explicit confirmation)
-  - `accounts.properties` — enrolled accounts, profile UUIDs, aliases, and public keys with per-device labels and last-seen metadata
-  - `pending.properties` — verified premium UUIDs awaiting `/endoauth approve` or `/endoauth deny`
-  - `endoauth.properties` — runtime settings (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`, `max_devices_per_account`, `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, `redact_kick_reasons`, `server_host`, `compat_mode`)
+  - `accounts.properties` — enrolled accounts, profile UUIDs, `xuid` (for Floodgate accounts), aliases, and public keys with per-device labels and last-seen metadata
+  - `pending.properties` — verified premium or Bedrock (Floodgate) UUIDs awaiting `/endoauth approve` or `/endoauth deny`
+  - `endoauth.properties` — runtime settings (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`, `max_devices_per_account`, `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, `redact_kick_reasons`, `server_host`, `compat_mode`, `floodgate_mode`)
   - `audit.log` — append-only log of security-relevant actions (queryable via `/endoauth audit [count] [filter]`)
   - `exports/` — timestamped `endoauth-backup-*.zip` archives created by `/endoauth export`
   - `imports/` — operator-placed CSV/TSV/JSON/plain username lists for `/endoauth import usernames <filename>` (password hashes are never imported)
@@ -89,18 +89,35 @@ run `/endoauth export` (owner-only) to generate a snapshot zip under `config/exp
   excludes Endoauth and known-safe companions/substrates (Fabric API networking, SkinRestorer with a
   note, No Chat Reports), detects optional companions via metadata/reflection only (never
   hard-linked), and exposes the same copy-pasteable report in `/endoauth compat`.
+- Floodgate / Geyser Bedrock support (`FloodgateBridge`, `FloodgatePolicy`, `PremiumLoginMixin`):
+  reflection-only verification (no compile-time Floodgate dependency) reads Floodgate's per-connection
+  Netty channel attribute (`floodgate-player`) and cross-checks it against `FloodgateApi.getInstance().getPlayer(...)`
+  before skipping `hasJoined` and Ed25519 queries. Binds `Accounts.Mode.FLOODGATE` by canonical
+  Floodgate UUID (`getCorrectUniqueId()`) and persisted XUID (`account.<id>.xuid`), preserves UUIDs
+  and skins across Gamertag renames, supports `whitelist_gate=true` + `/endoauth pending|approve|deny`
+  + vanilla whitelist sync, routes Floodgate-linked accounts to `PREMIUM`, blocks Java clients from
+  claiming or renaming onto bound/pending Bedrock names (`floodgate_spoof_blocked`), supports
+  `floodgate_mode=enforce|shadow|off`, excludes Geyser/Floodgate as known-safe companions in `CompatScan`,
+  and escalates `enforce-secure-profile=true` + Floodgate without No Chat Reports to `ERROR` even when
+  `online-mode=true`.
 - Fabric & NeoForge parity: login-phase handshake, stable profile UUIDs across renames via
   `PremiumLoginMixin`, vanilla whitelist sync (`white-list=true`), and shared Brigadier commands across
   both loaders.
-- 40 unit tests per loader (80 total across Fabric and NeoForge) covering Ed25519 crypto, client
+- 48 unit tests per loader (96 total across Fabric and NeoForge) covering Ed25519 crypto, client
   keystore/pinning, invite URI/fragment parsing, verifier/enrollment protections, stats/audit,
-  backup export/import, and mod compatibility / mixin bytecode scanning (`./gradlew build test --no-daemon`).
+  backup export/import, mod compatibility / mixin bytecode scanning, and Floodgate policy rules
+  (`./gradlew build test --no-daemon`).
 
 Both Fabric and NeoForge were runtime-verified locally (2026-12-06) across the full acceptance matrix
 (`white-list` off, `white-list=true` + `whitelist_gate=true`, and Phase 2 operator/protection/export/import
 flows, with a local mock Mojang discovery/session server): all 29 matrix checks (`A1a`–`A7`, `B1`–`B7`,
-`C1`–`C9`) passed on both standalone NeoForge `26.3.0.101` and Fabric `26.3` (`0.20.1`), and all
+`C1`–`C9`) passed on both standalone NeoForge `26.3.0.101` and Fabric `26.3` (`0.20.1`), all
 5 Phase 3 compatibility preflight checks (`S1`–`S5`: SkinRestorer OK in strict mode, dummy login-mixin
 conflict abort in strict mode and report in warn mode, unmitigated `enforce-secure-profile=true` abort
-in strict mode, and `compat_mode=off` bypass) passed on both loaders.
+in strict mode, and `compat_mode=off` bypass) passed on both loaders, and all 7 Phase 4 Floodgate/Geyser
+runtime scenarios (`F1`–`F7` with real Floodgate `2.2.7-b69` + Geyser `2.12.1-b1318`: strict preflight boot,
+modless Bedrock auto-bind, Gamertag rename preserving UUID + alias, anti-spoof rejection of modless/forged/key
+Java clients, `white-list=true` + `whitelist_gate=true` pending approval + rename, `floodgate_mode=shadow`
+audit without binding, and `enforce-secure-profile=true` + Floodgate strict abort) passed on both standalone
+Fabric `26.3` (`0.20.1`) and NeoForge `26.3.0.101`.
 

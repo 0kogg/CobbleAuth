@@ -20,7 +20,7 @@ import java.util.UUID;
 
 /** Persistent account records. Only public keys are stored; no reusable secrets. */
 public final class Accounts {
-    public enum Mode { PREMIUM, KEY }
+    public enum Mode { PREMIUM, KEY, FLOODGATE }
 
     public static final class DeviceInfo {
         public final String publicKey;
@@ -43,6 +43,7 @@ public final class Accounts {
         public String name;
         public Mode mode;
         public String profileUuid;
+        public String floodgateXuid = "";
         public final Set<String> publicKeys = new LinkedHashSet<>();
         public final List<String> aliases = new ArrayList<>();
         public final Map<String, DeviceInfo> deviceMetadata = new LinkedHashMap<>();
@@ -89,6 +90,7 @@ public final class Accounts {
             account.aliases.remove("");
             account.allowNextDeviceEnroll = Boolean.parseBoolean(
                     properties.getProperty(prefix + "allowEnroll", "false"));
+            account.floodgateXuid = properties.getProperty(prefix + "xuid", "");
             for (String encodedKey : account.publicKeys) {
                 String fp = fingerprintOf(encodedKey);
                 String devPrefix = prefix + "dev." + fp + ".";
@@ -114,6 +116,9 @@ public final class Accounts {
             properties.setProperty(prefix + "profileUuid", account.profileUuid);
             properties.setProperty(prefix + "keys", String.join(",", account.publicKeys));
             properties.setProperty(prefix + "aliases", String.join(",", account.aliases));
+            if (account.floodgateXuid != null && !account.floodgateXuid.isEmpty()) {
+                properties.setProperty(prefix + "xuid", account.floodgateXuid);
+            }
             if (account.allowNextDeviceEnroll) {
                 properties.setProperty(prefix + "allowEnroll", "true");
             }
@@ -177,6 +182,19 @@ public final class Accounts {
             if (profileUuid.equalsIgnoreCase(account.profileUuid)) return Optional.of(account);
         }
         return Optional.empty();
+    }
+
+    public synchronized Optional<Account> byFloodgateXuid(String xuid) {
+        if (xuid == null || xuid.isEmpty()) return Optional.empty();
+        for (Account account : byId.values()) {
+            if (xuid.equals(account.floodgateXuid)) return Optional.of(account);
+        }
+        return Optional.empty();
+    }
+
+    public synchronized void setFloodgateXuid(Account account, String xuid) throws IOException {
+        account.floodgateXuid = xuid == null ? "" : xuid;
+        save();
     }
 
     public synchronized Optional<Account> byPublicKey(String encodedKey) {

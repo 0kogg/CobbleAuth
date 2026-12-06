@@ -39,7 +39,8 @@ public abstract class LoginAuthFallbackMixin {
 
         String requested = accessor.getRequestedUsername();
         Accounts.Account account = Endoauth.accounts().byCurrentName(normalize(requested)).orElse(null);
-        if (account != null && account.mode == Accounts.Mode.PREMIUM) {
+        if (account != null
+                && (account.mode == Accounts.Mode.PREMIUM || account.mode == Accounts.Mode.FLOODGATE)) {
             instance.disconnect(reason);
             return;
         }

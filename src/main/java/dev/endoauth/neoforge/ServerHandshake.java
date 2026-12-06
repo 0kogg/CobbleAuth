@@ -6,6 +6,7 @@ import dev.endoauth.common.Accounts;
 import dev.endoauth.common.Crypto;
 import dev.endoauth.common.Endoauth;
 import dev.endoauth.common.EndoauthCommands;
+import dev.endoauth.common.FloodgateLoginState;
 import dev.endoauth.common.Messages;
 import dev.endoauth.common.Verifier;
 import dev.endoauth.mixin.accessor.ServerLoginAccessor;
@@ -71,6 +72,10 @@ public final class ServerHandshake {
         LoginState existing = STATES.get(handler);
         if (existing != null) {
             return existing.status == Status.COMPLETE;
+        }
+        if (((FloodgateLoginState) (Object) handler).endoauth$isFloodgateVerified()) {
+            STATES.put(handler, new LoginState(Status.COMPLETE, "", "", "", 0L));
+            return true;
         }
 
         String name = normalizeName(handler.getUserName());
