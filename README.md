@@ -4,7 +4,8 @@
 
 Created in [T3 Code](https://t3.codes).
 
-Authentication for offline and mixed Minecraft servers. See [DESIGN.md](DESIGN.md) for the full specification.
+Authentication for offline and mixed Minecraft servers. See [DESIGN.md](DESIGN.md) for the full specification
+and [ROADMAP.md](ROADMAP.md) for the handover plan.
 
 ## Build
 
