@@ -11,11 +11,11 @@ GitHub Releases attach runnable mod jars only, plus a checksum manifest and SPDX
 
 `-sources.jar` artifacts are intentionally excluded from GitHub Release assets; GitHub generates source archives automatically per tag.
 
-## Supported versions & dependencies (`v1.0.0`)
+## Supported versions & dependencies (`v0.4.0-beta.1`)
 
 - **Minecraft:** `26.1`, `26.1.1`, `26.1.2`, `26.2`, `26.3`
 - **Java:** `25+` (a **full JDK 25** is required to build from source)
-- **Fabric:** Fabric Loader `>=0.20` (`0.20.1` tested) and Fabric API (`26.1.2` / `26.2` / `26.3`)
+- **Fabric:** Fabric Loader `>=0.18.4` (`0.19.5` / `0.20.1` tested) and Fabric API (`26.1.2` / `26.2` / `26.3`)
 - **NeoForge:** `26.1.x`, `26.2.x`, `26.3.x`
 - **Optional suggested companion:** No Chat Reports (`nochatreports`) for mixed/offline/Bedrock setups
 
@@ -37,7 +37,7 @@ whitelist_gate=false
 premium_probe_delay_ms=900
 ```
 
-## Known limitations (`v1.0.0`)
+## Known limitations (`v0.4.0-beta.1`)
 
 - **Direct connections only:** No Velocity or BungeeCord signed forwarding adapter in core.
 - **Link encryption is opt-in:** `transport_encryption=true` protects bytes on the wire from passive observers, not from the server operator.

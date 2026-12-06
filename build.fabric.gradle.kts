@@ -67,7 +67,7 @@ val resourceProps = mapOf(
     "name" to sc.properties["mod.name"],
     "version" to sc.properties["mod.version"],
     "minecraft" to sc.properties["mod.mc_compat"],
-    "loader" to Regex("\\d+\\.\\d+").find(sc.properties["deps.fabric_loader"])!!.value,
+    "loader" to sc.properties["deps.fabric_loader_min"],
     "java" to "JAVA_${requiredJava.majorVersion}"
 )
 

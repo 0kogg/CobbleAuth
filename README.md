@@ -91,6 +91,7 @@ AI is mainly used for code reviews, documentation, and cleaning up frustrated de
 
 ## Credits
 
+- **[Okögg](https://github.com/0kogg)**: Project creator and maintainer.
 - **[XxsansxV](https://github.com/XxsansxV)**: Major CobbleAuth implementation and logo design.
 
 ---
