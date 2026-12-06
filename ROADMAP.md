@@ -238,6 +238,41 @@ gracefully, and operators can send alerts without exporting unnecessary player d
       primary git host; GitHub is the release/CI mirror).
 - [ ] Translations for kick messages/commands if community demand appears.
 
+## Additional handover ideas (review pass)
+
+Small, concrete tickets worth doing alongside the phases above:
+
+- **Storage versioning + migrations.** Add `storage.version` to `accounts.properties` /
+  `pending.properties` now, before the format grows fields. Every future format change ships a
+  migration plus fixture tests (old file → new file) so upgrades never wipe enrollments.
+- **Automatic config backups.** Before rewriting accounts/pending/server-key files, keep the
+  last N timestamped snapshots in `<config>/backups/` (configurable count, default small).
+  Cheap insurance against a bad write or a bad command; pair with the atomic-write work above.
+- **Config validation with friendly errors.** Invalid `endoauth.properties` values (bad booleans,
+  out-of-range delay, unknown keys) should log one clear ERROR naming the key/value and fall back
+  to defaults — never a stack-trace wall or silent clamp.
+- **Session policy.** Decide and document one-session-per-account behavior: kick the old session
+  on new login, allow concurrent devices, or allow concurrent sessions. Add `max_devices_per_account`
+  (0 = unlimited) and an optional `max_sessions_per_account` to slow account farming.
+- **Singleplayer/LAN guard.** Explicitly define behavior in integrated/singleplayer worlds:
+  bypass auth for the local player, never premium-probe or kick the host, and do not create
+  misleading pending entries from LAN guests unless the operator opts in.
+- **Privacy retention for audit logs.** Configurable IP redaction/truncation and audit rotation
+  (max file size / days). Security logs are useful; they are also personal data on public servers.
+- **Message localization.** Move kick/command text behind a small language-key table so community
+  translations do not require code edits. Keep machine-readable reason codes stable regardless.
+- **Dependency and release automation.** Dependabot/Renovate for GitHub Actions + Gradle deps,
+  SBOM generation on releases, and jar signing (e.g. minisign/signatures published next to jars).
+  Verify one CI build from a clean checkout produces the same jar names as a local build.
+- **Floodgate shadow mode first.** Before enforcing Floodgate routing, ship detect-and-log-only
+  mode: record detected Floodgate UUIDs/display names in compat/audit output, prove no Java
+  client can spoof them, then flip enforcement on.
+- **NeoForge whitelist interim workaround.** Until login-phase proofs exist on NeoForge, document
+  the operator workaround in README (whitelist the new name first for renamed accounts) and add a
+  compat warning when `white-list=true` on NeoForge.
+- **Client keystore dedupe.** Finish merging the Fabric/NeoForge client keystore/pin code into
+  common where the loader surface is identical, keeping only truly loader-specific hooks separate.
+
 ## Ideas parking lot (pick only with a user/problem attached)
 
 - Invite codes: single-use, short-TTL codes that create a pending/manual slot without chat leakage.
