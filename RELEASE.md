@@ -11,7 +11,7 @@ GitHub Releases attach runnable mod jars only, plus a checksum manifest and SPDX
 
 `-sources.jar` artifacts are intentionally excluded from GitHub Release assets; GitHub generates source archives automatically per tag.
 
-## Supported versions & dependencies (`v0.4.0-beta.1`)
+## Supported versions & dependencies (`v1.0.0`)
 
 - **Minecraft:** `26.1`, `26.1.1`, `26.1.2`, `26.2`, `26.3`
 - **Java:** `25+` (a **full JDK 25** is required to build from source)
@@ -36,11 +36,12 @@ CobbleAuth writes default runtime settings to `config/cobbleauth.properties` on 
 auto_enroll=true
 whitelist_gate=false
 premium_probe_delay_ms=900
+max_enrollments_per_ip_per_hour=5
 ```
 
 To use whitelist mode in-game, run `/cawhitelist on` and `/cawhitelist add <player>` (supports offline/cracked and Mojang usernames while keeping `whitelist_gate` synced with `whitelist.json`).
 
-## Known limitations (`v0.4.0-beta.1`)
+## Known limitations (`v1.0.0`)
 
 - **Direct connections only:** No Velocity or BungeeCord signed forwarding adapter in core.
 - **Link encryption is opt-in:** `transport_encryption=true` protects bytes on the wire from passive observers, not from the server operator.

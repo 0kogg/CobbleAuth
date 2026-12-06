@@ -28,7 +28,7 @@ public final class CobbleAuth {
     public static final System.Logger LOGGER = System.getLogger("CobbleAuth");
     public static final String NAMESPACE = "cobbleauth";
     public static final String SERVER_ID = "cobbleauth-server";
-    public static final String VERSION = "0.4.0-beta.1";
+    public static final String VERSION = "1.0.0";
 
     private static final Duration ENROLLMENT_RATE_WINDOW = Duration.ofHours(1);
     private static final int MAX_PROBED_PREMIUM_NAMES = 10_000;

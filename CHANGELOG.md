@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-06
+
+### Added
+
+- **Non-destructive `/cobbleauth reclaim` & `/cobbleauth rename`:** Reclaiming a username for a verified Mojang owner now defaults to moving the earlier `KEY` account to the next free Minecraft-valid suffixed name (e.g., `<name>_1`, preserving its `internalId`, `profileUuid`, enrolled keys, inventory, claims, and whitelist access; `move <newName>` and destructive `wipe` remain available). Added `/cobbleauth rename <name> <newName>` for operator renames of `KEY` accounts, plus reservation checks preventing enrolled `KEY` accounts from renaming onto reserved, pending, or probed-premium names.
+- **Friendly `Solution:` kick screens (including modless clients):** Unified `Messages` disconnect formatting with the gradient `[CobbleAuth]` header and highlighted `Solution:` steps across pre-auth, Floodgate, and failed Mojang `hasJoined` (`premium_unverified`) disconnects so even unmodded clients receive actionable instructions.
+- **Default IP auto-enrollment cap:** Changed the default `max_enrollments_per_ip_per_hour` from `0` (unlimited) to `5` to curb unwhitelisted name-spam out of the box.
+
 ## [0.4.0-beta.1] - 2026-12-06
 
 ### Added

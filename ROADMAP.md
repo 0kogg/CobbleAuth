@@ -12,7 +12,7 @@ architecture specification, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the wire pr
 - Rebranded from Endoauth to **CobbleAuth** (`cobbleauth`, `dev.cobbleauth`, `/cobbleauth`) with
   automatic migration of `config/endoauth.properties`, `ENDOAUTH_KEYSTORE_PASSPHRASE` fallback,
   and legacy `endoauth://pin?` / `#endoauth=` invite parsing.
-- Minecraft **26.3**, Java **25**, Stonecutter `0.10` (`26.3-fabric`, `26.3-neoforge`).
+- Minecraft **26.1.2**, **26.2**, **26.3**, Java **25**, Stonecutter `0.10` (`fabric` + `neoforge`).
 - Both Fabric and NeoForge run login-phase handshakes (`CobbleAuth` / `PremiumLoginMixin` /
   `ServerHandshake`), apply stable profile UUIDs + vanilla whitelist sync before
   `PlayerList.canPlayerLogin`, and share `CobbleAuthCommands`, `ClientKeystore`, `HandshakeWire`,
@@ -33,10 +33,11 @@ architecture specification, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the wire pr
 - [x] **Pin identity keying.** `InvitePin.normalizePinKey` keys strictly by normalized `host:port`
   (resolved socket IP:port fallback only, never bare `serverId`), and `ClientHandshake` disconnects
   with `CobbleAuthPinMismatchScreen` on mismatch.
-- [x] **Name-squatting / reclaim flow.** Mojang-verified collisions with existing `KEY` accounts
-  queue a `reclaim` candidate in `PendingApprovals`, and `/cobbleauth reclaim <name> [mojangUuid] confirm`
-  executes an explicit, audited `KEY` → `PREMIUM` conversion with UUID-change confirmation (warning
-  that inventories/claims do not transfer) alongside per-account throttling.
+- [x] **Name-squatting / non-destructive reclaim & rename flow.** Mojang-verified collisions with existing `KEY` accounts
+  queue a `reclaim` candidate in `PendingApprovals`. `/cobbleauth reclaim <name> [mojangUuid] [move <newName>|wipe] confirm`
+  defaults to moving the earlier `KEY` account to `<name>_1` (preserving its `internalId`, `profileUuid`, enrolled keys,
+  inventory, claims, and whitelist slot) while binding `<name>` to the verified Mojang `PREMIUM` player, alongside
+  `/cobbleauth rename <name> <newName>` and reservation checks blocking key renames onto reserved/pending/probed names.
 - [x] **Audit/format safety.** `AuditLog.escapeField` escapes `\`, `\t`, `\r`, `\n`; `Accounts` and
   `PendingApprovals` sanitize commas/tabs/newlines in names, aliases, and device labels.
 
@@ -104,3 +105,26 @@ architecture specification, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the wire pr
 - [x] **Session policy:** `session_policy=allow_concurrent|kick_old|reject_new` and `max_sessions_per_account` enforced across login and cleaned up on disconnect.
 - [x] **Singleplayer/LAN guard:** Memory connections always bypass; singleplayer LAN guests bypass unless `lan_auth_enabled=true`.
 - [x] **Privacy retention for audit logs:** `audit_redact_ips`, `audit_max_bytes`, and `audit_retention_days` in `AuditLog`.
+- [x] **Whitelist UX, kick formatting & default enrollment cap:** `/cawhitelist` synced with `whitelist_gate` and `whitelist.json`, unified `[CobbleAuth]` gradient + `Solution:` kick screens for both modded and unmodded clients (including `premium_unverified` on failed Mojang checks), and a default `max_enrollments_per_ip_per_hour=5`.
+
+---
+
+## Future Roadmaps (Post-v1.0.0)
+
+### Phase 7 (`v1.1.0`) — Player Recovery, Client Polish & Cleanup
+
+- [ ] **One-time recovery & PC-transfer bundles:** Let players generate one-time backup recovery codes (`/cobbleauth mydevices recovery`) or export/import an encrypted device key bundle from the client UI when switching PCs without needing op intervention.
+- [ ] **In-game pinned servers manager:** View, inspect, rename, and remove entries in `servers.properties`, plus copy/rotate your device public-key fingerprint directly inside the client config UI.
+- [ ] **Stale account pruning & pending TTL:** Add `/cobbleauth prune <days>` (dry-run preview + `confirm`) to clean up inactive one-time auto-enrolled `KEY` accounts, plus configurable TTL expiration for stale entries in `pending.properties`.
+- [ ] **Community localizations:** Ship built-in translations under `assets/cobbleauth/lang/` (e.g., `es_es`, `pt_br`, `vi_vn`, `id_id`, `ru_ru`) so `Solution:` disconnect screens render natively for international unmodded players.
+
+### Phase 8 (`v1.2.0`) — Moderation, Policy & Observability
+
+- [ ] **Optional minimum client version gate:** Configurable `min_client_version` policy with clear upgrade instructions when outdated modded clients connect.
+- [ ] **Operator IP / subnet investigation:** `/cobbleauth lookup <ip|subnet>` (and alias/history cross-referencing in `/cobbleauth info`) to trace coordinated auto-enroll spam or alt accounts during moderation.
+- [ ] **Interactive webhook formatting & approvals:** Richer configurable webhook templates (Discord embeds, reclaim/move alerts, optional moderation deep-links) and an account-merge helper for ops.
+
+### Phase 9 (`v2.0.0`) — Proxy Forwarding & Hardware Identity
+
+- [ ] **Velocity & BungeeCord companion adapter:** Authenticate Ed25519 keys, Mojang sessions, and Floodgate identities at the proxy edge and forward signed `internalId` + `profileUuid` context to backend Fabric/NeoForge servers (removing the v1.0 single-server direct-connection constraint).
+- [ ] **Optional hardware/FIDO2 passkey keystore provider:** Hardware-backed signing keys on desktop platforms where available, alongside optional companion helper bridges (permissions/claims/skins mods).

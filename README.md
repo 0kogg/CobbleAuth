@@ -59,7 +59,7 @@ Running an `online-mode=false` server normally lets anyone impersonate another p
 > [!CAUTION]
 > - **Never share `client.key`, `server.key`, or `cobbleauth-DoNotCopyThisFolder/`:** Anyone who gets `client.key` can sign in as you on enrolled servers. Strip `config/client.key`, `cobbleauth-DoNotCopyThisFolder/`, and `config/server.key` before zipping or sharing modpacks, instances, or backups.
 > - **Do not blindly accept key changes:** If you see a **Server Key Changed** warning, only click **Accept New Pin** if the server owner actually announced a `server.key` rotation.
-> - **Direct server connections & beta notice:** CobbleAuth is in beta (`0.4.0-beta.1`) and targets direct Fabric/NeoForge connections (no Velocity or BungeeCord forwarding adapter in core). Back up `config/` or run `/cobbleauth export` before upgrading.
+> - **Direct server connections only:** CobbleAuth (`v1.0.0`) targets direct Fabric/NeoForge connections (no Velocity or BungeeCord forwarding adapter in core). Back up `config/` or run `/cobbleauth export` before upgrading.
 
 ---
 

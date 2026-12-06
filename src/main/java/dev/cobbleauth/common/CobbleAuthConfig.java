@@ -86,7 +86,7 @@ public final class CobbleAuthConfig {
                     0,
                     Set.of(),
                     true,
-                    0,
+                    5,
                     false,
                     "",
                     CompatScan.Mode.WARN,
