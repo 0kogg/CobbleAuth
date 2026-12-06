@@ -83,7 +83,7 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 - **Title:** `CobbleAuth`
 - **Slug / Mod ID:** `cobbleauth`
 - **License:** `MIT`
-- **Icon:** [`src/main/resources/assets/cobbleauth/icon.png`](src/main/resources/assets/cobbleauth/icon.png) (`256x256` RGBA PNG)
+- **Icon:** [`src/main/resources/assets/cobbleauth/icon.png`](src/main/resources/assets/cobbleauth/icon.png) (`256x256` RGBA PNG rendered from [`assets/icon.svg`](assets/icon.svg), designed by [XxsansxV](https://github.com/XxsansxV))
 - **Minecraft versions:** `26.1`, `26.1.1`, `26.1.2`, `26.2`, `26.3`
 - **Loaders:** `Fabric`, `NeoForge`
 - **Environment / Side:** Client & Server (required on server and key/cracked clients; optional for genuine premium and Floodgate clients)

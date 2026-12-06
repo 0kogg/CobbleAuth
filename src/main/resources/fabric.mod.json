@@ -4,7 +4,7 @@
   "version": "${version}",
   "name": "${name}",
   "description": "Identity authentication for offline and mixed Minecraft servers.",
-  "authors": ["CobbleAuth contributors"],
+  "authors": ["XxsansxV", "CobbleAuth contributors"],
   "contact": {
     "homepage": "https://github.com/0kogg/CobbleAuth",
     "sources": "https://github.com/0kogg/CobbleAuth",

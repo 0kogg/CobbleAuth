@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/icon.png" width="88" height="88" alt="CobbleAuth logo">
+  <img src="assets/icon.svg" width="88" height="88" alt="CobbleAuth logo">
   <h1>CobbleAuth</h1>
   <p>
     <strong>Seamless, passwordless authentication for offline, Bedrock, and mixed Minecraft servers.</strong><br>
@@ -86,6 +86,12 @@ Built jars are output to `versions/<mc>-<loader>/build/libs/` (`26.1.2`, `26.2`,
 ## Usage of AI
 
 AI is mainly used for code reviews, documentation, and cleaning up frustrated debugging comments (replacing classic "pray to God this works" notes with actual explanations).
+
+---
+
+## Credits
+
+- **[XxsansxV](https://github.com/XxsansxV)**: Major CobbleAuth implementation and logo design.
 
 ---
 
