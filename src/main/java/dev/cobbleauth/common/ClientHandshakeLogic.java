@@ -106,7 +106,15 @@ public final class ClientHandshakeLogic {
 
         String clientX25519Pub = "";
         TransportCrypto.SessionKeys sessionKeys = null;
-        if (challenge.serverX25519Public() != null && !challenge.serverX25519Public().isEmpty()) {
+        boolean hasServerTransportKey =
+                challenge.serverX25519Public() != null && !challenge.serverX25519Public().isEmpty();
+        if (ClientConfig.values().requireTransportEncryption() && !hasServerTransportKey) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.WARNING,
+                    "Aborting login: server did not offer transport encryption");
+            return ChallengeOutcome.fail(
+                    "[CobbleAuth] Server does not support transport encryption (required by client config)");
+        }
+        if (hasServerTransportKey) {
             try {
                 PublicKey serverX25519 = TransportCrypto.decodePublicKey(challenge.serverX25519Public());
                 KeyPair eph = TransportCrypto.generateEphemeralKeyPair();
@@ -135,8 +143,9 @@ public final class ClientHandshakeLogic {
             return ChallengeOutcome.fail("[CobbleAuth] Failed to sign login proof");
         }
 
+        String clientVersion = ClientConfig.values().sendClientVersion() ? CobbleAuth.VERSION : "hidden";
         byte[] proofBytes = HandshakeWire.encodeProof(new HandshakeWire.Proof(
-                clientKey, proof, challenge.nonce(), challenge.timestamp(), CobbleAuth.VERSION, clientX25519Pub));
+                clientKey, proof, challenge.nonce(), challenge.timestamp(), clientVersion, clientX25519Pub));
         return ChallengeOutcome.success(proofBytes, sessionKeys);
     }
 }

@@ -4,6 +4,7 @@ import dev.cobbleauth.common.ClientConfig;
 import dev.cobbleauth.common.ClientKeystore;
 import dev.cobbleauth.common.CobbleAuth;
 import dev.cobbleauth.common.InvitePin;
+import dev.cobbleauth.common.OsKeyring;
 import dev.cobbleauth.common.UpdateChecker;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -17,7 +18,10 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
-/** Tabbed client-side CobbleAuth GUI for device identity, pinned servers, and client settings. */
+/**
+ * Built-in fallback client GUI used when Cloth Config is absent, and for direct key actions.
+ * Never renders device keys or fingerprints on screen.
+ */
 public class CobbleAuthClientScreen extends Screen {
     public enum Tab {
         DEVICE,
@@ -25,11 +29,18 @@ public class CobbleAuthClientScreen extends Screen {
         SETTINGS
     }
 
-    private static final int PIN_ROW_HEIGHT = 24;
+    private record SettingItem(
+            String title,
+            String subtitle,
+            String valueText,
+            int valueColor) {
+    }
+
+    private static final int PIN_ROW_HEIGHT = 22;
+    private static final int SETTING_ROW_HEIGHT = 26;
 
     private final Screen parent;
     private Tab activeTab;
-    private boolean revealKey = false;
 
     private int panelWidth;
     private int panelLeft;
@@ -39,8 +50,11 @@ public class CobbleAuthClientScreen extends Screen {
     private int headerTop;
 
     private EditBox inviteBox;
+    private EditBox manualPathBox;
+
     private List<Map.Entry<String, String>> pinEntries = List.of();
     private double pinScrollOffset = 0.0;
+    private double settingsScrollOffset = 0.0;
 
     private Component statusText = Component.empty();
     private int statusColor = 0xFF55FF55;
@@ -56,17 +70,17 @@ public class CobbleAuthClientScreen extends Screen {
     }
 
     private void computeLayout() {
-        this.panelWidth = Math.max(280, Math.min(368, this.width - 24));
+        this.panelWidth = Math.max(280, Math.min(372, this.width - 24));
         int centerX = this.width / 2;
         this.panelLeft = centerX - this.panelWidth / 2;
         this.panelRight = this.panelLeft + this.panelWidth;
 
-        boolean hasUpdate = CobbleAuth.updateChecker().latestInfo().state() == UpdateChecker.State.UPDATE_AVAILABLE;
+        boolean hasUpdate = ClientConfig.values().showUpdateBadge()
+                && CobbleAuth.updateChecker().latestInfo().state() == UpdateChecker.State.UPDATE_AVAILABLE;
         int headerHeight = hasUpdate ? 56 : 44;
         int desiredPanelHeight = switch (this.activeTab) {
-            case DEVICE -> 108;
-            case PINS -> Math.min(156, Math.max(108, this.height - 120));
-            case SETTINGS -> 142;
+            case DEVICE -> ClientConfig.values().keystoreMode() == ClientConfig.KeystoreMode.MANUAL ? 142 : 114;
+            case PINS, SETTINGS -> Math.min(168, Math.max(114, this.height - 118));
         };
         int footerHeight = 36;
         int totalHeight = headerHeight + desiredPanelHeight + footerHeight;
@@ -112,6 +126,7 @@ public class CobbleAuthClientScreen extends Screen {
         this.addRenderableWidget(settingsTab);
 
         this.inviteBox = null;
+        this.manualPathBox = null;
 
         switch (this.activeTab) {
             case DEVICE -> initDeviceTab();
@@ -126,51 +141,67 @@ public class CobbleAuthClientScreen extends Screen {
     }
 
     private void initDeviceTab() {
-        int btnY = this.panelTop + 28;
-        int copyKeyW = 58;
-        int copyIdW = 52;
-        int showW = 44;
+        int left = this.panelLeft + 10;
         int right = this.panelRight - 10;
 
-        this.addRenderableWidget(Button.builder(
-                        Component.literal(this.revealKey ? "Hide" : "Show"),
-                        b -> {
-                            this.revealKey = !this.revealKey;
-                            rebuildScreen();
-                        })
-                .bounds(right - copyKeyW - copyIdW - showW - 8, btnY, showW, 18)
+        this.addRenderableWidget(Button.builder(Component.literal("Detect"), b -> {
+            OsKeyring.Detection det = ClientKeystore.refreshKeyringDetection();
+            setStatus("OS Keyring: " + det.kind().displayName() + " (" + det.detail() + ")",
+                    det.available() ? 0xFF55FF55 : 0xFFFFD166);
+            rebuildScreen();
+        }).bounds(right - 54, this.panelTop + 26, 54, 16).build());
+
+        int actionY = this.panelTop + 56;
+        this.addRenderableWidget(Button.builder(Component.literal("Copy Device ID"), b -> copyFingerprint())
+                .bounds(left, actionY, 102, 18)
+                .build());
+        this.addRenderableWidget(Button.builder(Component.literal("Copy Public Key"), b -> copyPublicKey())
+                .bounds(left + 108, actionY, 106, 18)
                 .build());
 
-        this.addRenderableWidget(Button.builder(Component.literal("Copy ID"), b -> copyFingerprint())
-                .bounds(right - copyKeyW - copyIdW - 4, btnY, copyIdW, 18)
-                .build());
-
-        this.addRenderableWidget(Button.builder(Component.literal("Copy Key"), b -> copyPublicKey())
-                .bounds(right - copyKeyW, btnY, copyKeyW, 18)
-                .build());
-
-        int actionY = this.panelTop + 76;
+        int securityY = actionY + 24;
         if (ClientKeystore.isLocked()) {
             this.addRenderableWidget(Button.builder(
                             Component.literal("Unlock Keystore"),
                             b -> ScreenCompat.setScreen(this.minecraft, new CobbleAuthPassphraseScreen(
                                     this, () -> ScreenCompat.setScreen(this.minecraft, this))))
-                    .bounds(this.panelLeft + 10, actionY, 136, 18)
+                    .bounds(left, securityY, 128, 18)
                     .build());
-        } else if (ClientKeystore.isEncryptedOnDisk()) {
+        } else if (ClientKeystore.isEncryptedOnDisk() && !ClientKeystore.isOsKeyringBacked()) {
             this.addRenderableWidget(Button.builder(Component.literal("Lock Now"), b -> handleLockNow())
-                    .bounds(this.panelLeft + 10, actionY, 82, 18)
+                    .bounds(left, securityY, 76, 18)
                     .build());
             this.addRenderableWidget(Button.builder(
                             Component.literal("Change Passphrase..."),
                             b -> ScreenCompat.setScreen(this.minecraft, new CobbleAuthPassphraseManageScreen(this)))
-                    .bounds(this.panelLeft + 98, actionY, 146, 18)
+                    .bounds(left + 82, securityY, 138, 18)
                     .build());
         } else {
             this.addRenderableWidget(Button.builder(
-                            Component.literal("Optional Passphrase Lock..."),
+                            Component.literal("Passphrase Lock..."),
                             b -> ScreenCompat.setScreen(this.minecraft, new CobbleAuthPassphraseManageScreen(this)))
-                    .bounds(this.panelLeft + 10, actionY, 168, 18)
+                    .bounds(left, securityY, 124, 18)
+                    .build());
+            this.addRenderableWidget(Button.builder(
+                            Component.literal("Mode: " + ClientConfig.values().keystoreMode().configValue()),
+                            b -> cycleKeystoreMode())
+                    .bounds(left + 130, securityY, Math.max(96, right - (left + 130)), 18)
+                    .build());
+        }
+
+        if (ClientConfig.values().keystoreMode() == ClientConfig.KeystoreMode.MANUAL) {
+            int manualY = securityY + 24;
+            int applyW = 74;
+            this.manualPathBox = new EditBox(
+                    this.font, left, manualY, (right - left) - applyW - 6, 18,
+                    Component.literal("Manual keystore path"));
+            this.manualPathBox.setMaxLength(512);
+            this.manualPathBox.setHint(Component.literal("Custom directory or .key path"));
+            this.manualPathBox.setValue(ClientConfig.values().manualKeystorePath());
+            this.addRenderableWidget(this.manualPathBox);
+
+            this.addRenderableWidget(Button.builder(Component.literal("Apply Path"), b -> handleApplyManualPath())
+                    .bounds(right - applyW, manualY, applyW, 18)
                     .build());
         }
     }
@@ -194,40 +225,13 @@ public class CobbleAuthClientScreen extends Screen {
     }
 
     private void initSettingsTab() {
-        ClientConfig.Values cfg = ClientConfig.values();
-        int rowY = this.panelTop + 8;
-        int rowStep = 26;
-        int toggleX = this.panelRight - 58;
-
-        this.addRenderableWidget(Button.builder(onOffLabel(cfg.strictPinning()), b -> {
-            updateConfig(ClientConfig.values().withStrictPinning(!ClientConfig.values().strictPinning()));
-        }).bounds(toggleX, rowY, 50, 18).build());
-
-        this.addRenderableWidget(Button.builder(onOffLabel(cfg.showMultiplayerButton()), b -> {
-            updateConfig(ClientConfig.values().withShowMultiplayerButton(!ClientConfig.values().showMultiplayerButton()));
-        }).bounds(toggleX, rowY + rowStep, 50, 18).build());
-
-        this.addRenderableWidget(Button.builder(Component.literal("Check"), b -> handleManualUpdateCheck())
-                .bounds(toggleX - 48, rowY + rowStep * 2, 44, 18)
+        int topBtnY = this.panelTop + 7;
+        this.addRenderableWidget(Button.builder(Component.literal("Check Updates"), b -> handleManualUpdateCheck())
+                .bounds(this.panelLeft + 8, topBtnY, 96, 16)
                 .build());
-        this.addRenderableWidget(Button.builder(onOffLabel(cfg.updateChecker()), b -> {
-            updateConfig(ClientConfig.values().withUpdateChecker(!ClientConfig.values().updateChecker()));
-        }).bounds(toggleX, rowY + rowStep * 2, 50, 18).build());
-
-        this.addRenderableWidget(Button.builder(onOffLabel(cfg.lockKeystoreOnDisconnect()), b -> {
-            updateConfig(ClientConfig.values()
-                    .withLockKeystoreOnDisconnect(!ClientConfig.values().lockKeystoreOnDisconnect()));
-        }).bounds(toggleX, rowY + rowStep * 3, 50, 18).build());
-
-        int resetY = Math.min(this.panelBottom - 22, rowY + rowStep * 4 + 4);
         this.addRenderableWidget(Button.builder(Component.literal("Reset Defaults"), b -> handleResetDefaults())
-                .bounds(this.panelLeft + 10, resetY, 100, 16)
+                .bounds(this.panelRight - 104, topBtnY, 96, 16)
                 .build());
-    }
-
-    private Component onOffLabel(boolean enabled) {
-        return Component.literal(enabled ? "ON" : "OFF")
-                .withStyle(style -> style.withColor(enabled ? 0xFF55FF55 : 0xFFFF7777));
     }
 
     private void switchTab(Tab next) {
@@ -246,25 +250,108 @@ public class CobbleAuthClientScreen extends Screen {
 
     private void refreshPinEntries() {
         this.pinEntries = new ArrayList<>(ClientKeystore.listPins().entrySet());
-        clampScroll();
+        clampPinScroll();
+        clampSettingsScroll();
     }
 
-    private int listTop() {
+    private int pinsListTop() {
         return this.panelTop + 32;
     }
 
-    private int listBottom() {
+    private int pinsListBottom() {
         return this.panelBottom - 8;
     }
 
-    private int maxScroll() {
+    private int maxPinScroll() {
         int contentHeight = this.pinEntries.size() * PIN_ROW_HEIGHT;
-        int viewHeight = Math.max(1, listBottom() - listTop());
+        int viewHeight = Math.max(1, pinsListBottom() - pinsListTop());
         return Math.max(0, contentHeight - viewHeight);
     }
 
-    private void clampScroll() {
-        this.pinScrollOffset = Math.max(0.0, Math.min(this.pinScrollOffset, maxScroll()));
+    private void clampPinScroll() {
+        this.pinScrollOffset = Math.max(0.0, Math.min(this.pinScrollOffset, maxPinScroll()));
+    }
+
+    private int settingsListTop() {
+        return this.panelTop + 28;
+    }
+
+    private int settingsListBottom() {
+        return this.panelBottom - 8;
+    }
+
+    private List<SettingItem> buildSettingItems() {
+        ClientConfig.Values cfg = ClientConfig.values();
+        return List.of(
+                new SettingItem(
+                        "Keystore Mode",
+                        "Auto, OS Keyring, Passphrase, Game Folder (DoNotCopy), Manual",
+                        cfg.keystoreMode().displayName(),
+                        0xFF7AD7F0),
+                new SettingItem(
+                        "Strict Server Pinning",
+                        "Require pre-pinned servers (disable first-join TOFU)",
+                        cfg.strictPinning() ? "ON" : "OFF",
+                        cfg.strictPinning() ? 0xFF55FF55 : 0xFFFF7777),
+                new SettingItem(
+                        "Require Link Encryption",
+                        "Abort login if server lacks X25519 + AES-GCM encryption",
+                        cfg.requireTransportEncryption() ? "ON" : "OFF",
+                        cfg.requireTransportEncryption() ? 0xFF55FF55 : 0xFFFF7777),
+                new SettingItem(
+                        "Auto-Accept Invite Pins",
+                        "Pre-pin cobbleauth://pin?... links automatically on join",
+                        cfg.autoAcceptInvitePins() ? "ON" : "OFF",
+                        cfg.autoAcceptInvitePins() ? 0xFF55FF55 : 0xFFFF7777),
+                new SettingItem(
+                        "Lock Key on Disconnect",
+                        "Clear passphrase-unlocked private key on disconnect",
+                        cfg.lockKeystoreOnDisconnect() ? "ON" : "OFF",
+                        cfg.lockKeystoreOnDisconnect() ? 0xFF55FF55 : 0xFFFF7777),
+                new SettingItem(
+                        "Send Client Version",
+                        "Include mod version in login proof (OFF sends 'hidden')",
+                        cfg.sendClientVersion() ? "ON" : "OFF",
+                        cfg.sendClientVersion() ? 0xFF55FF55 : 0xFFFF7777),
+                new SettingItem(
+                        "Multiplayer Button",
+                        "Show CobbleAuth button on the Multiplayer menu",
+                        cfg.showMultiplayerButton() ? "ON" : "OFF",
+                        cfg.showMultiplayerButton() ? 0xFF55FF55 : 0xFFFF7777),
+                new SettingItem(
+                        "Client Update Checker",
+                        "Check GitHub Releases asynchronously on launch",
+                        cfg.updateChecker() ? "ON" : "OFF",
+                        cfg.updateChecker() ? 0xFF55FF55 : 0xFFFF7777),
+                new SettingItem(
+                        "Show Update Badge",
+                        "Display available update notifications in this header",
+                        cfg.showUpdateBadge() ? "ON" : "OFF",
+                        cfg.showUpdateBadge() ? 0xFF55FF55 : 0xFFFF7777));
+    }
+
+    private int maxSettingsScroll() {
+        int contentHeight = buildSettingItems().size() * SETTING_ROW_HEIGHT;
+        int viewHeight = Math.max(1, settingsListBottom() - settingsListTop());
+        return Math.max(0, contentHeight - viewHeight);
+    }
+
+    private void clampSettingsScroll() {
+        this.settingsScrollOffset = Math.max(0.0, Math.min(this.settingsScrollOffset, maxSettingsScroll()));
+    }
+
+    private void cycleKeystoreMode() {
+        ClientConfig.Values next = ClientConfig.values()
+                .withKeystoreMode(ClientConfig.values().keystoreMode().next());
+        updateConfig(next, true);
+    }
+
+    private void handleApplyManualPath() {
+        String raw = this.manualPathBox == null ? "" : this.manualPathBox.getValue().trim();
+        ClientConfig.Values next = ClientConfig.values()
+                .withKeystoreMode(ClientConfig.KeystoreMode.MANUAL)
+                .withManualKeystorePath(raw);
+        updateConfig(next, true);
     }
 
     private void copyFingerprint() {
@@ -327,19 +414,25 @@ public class CobbleAuthClientScreen extends Screen {
         }
     }
 
-    private void updateConfig(ClientConfig.Values updated) {
+    private void updateConfig(ClientConfig.Values updated, boolean reloadKeystore) {
         try {
             ClientConfig.save(updated);
-            setStatus("Saved client preferences.", 0xFF55FF55);
+            if (reloadKeystore) {
+                ClientKeystore.reloadFromConfig();
+                setStatus("Saved and reloaded keystore (" + ClientKeystore.activeStorageLabel() + ").", 0xFF55FF55);
+            } else {
+                setStatus("Saved client preferences.", 0xFF55FF55);
+            }
             rebuildScreen();
-        } catch (IOException e) {
-            setStatus("Failed to save config: " + e.getMessage(), 0xFFFF5555);
+        } catch (Exception e) {
+            setStatus("Failed: " + e.getMessage(), 0xFFFF5555);
         }
     }
 
     private void handleResetDefaults() {
         try {
             ClientConfig.resetDefaults();
+            ClientKeystore.reloadFromConfig();
             setStatus("Reset client preferences to defaults.", 0xFFFFD166);
             rebuildScreen();
         } catch (IOException e) {
@@ -373,11 +466,18 @@ public class CobbleAuthClientScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (this.activeTab == Tab.PINS && maxScroll() > 0
+        if (this.activeTab == Tab.PINS && maxPinScroll() > 0
                 && mouseX >= this.panelLeft && mouseX <= this.panelRight
-                && mouseY >= listTop() && mouseY <= listBottom()) {
+                && mouseY >= pinsListTop() && mouseY <= pinsListBottom()) {
             this.pinScrollOffset -= scrollY * 14.0;
-            clampScroll();
+            clampPinScroll();
+            return true;
+        }
+        if (this.activeTab == Tab.SETTINGS && maxSettingsScroll() > 0
+                && mouseX >= this.panelLeft && mouseX <= this.panelRight
+                && mouseY >= settingsListTop() && mouseY <= settingsListBottom()) {
+            this.settingsScrollOffset -= scrollY * 16.0;
+            clampSettingsScroll();
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -385,39 +485,81 @@ public class CobbleAuthClientScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (this.activeTab == Tab.PINS && event.button() == 0) {
+        if (event.button() == 0) {
             double mouseX = event.x();
             double mouseY = event.y();
-            int listTop = listTop();
-            int listBottom = listBottom();
-            if (mouseX >= this.panelLeft + 8 && mouseX <= this.panelRight - 14
-                    && mouseY >= listTop && mouseY <= listBottom) {
-                int index = (int) Math.floor((mouseY - listTop + this.pinScrollOffset) / PIN_ROW_HEIGHT);
-                if (index >= 0 && index < this.pinEntries.size()) {
-                    int rowY = (int) Math.round(listTop + index * PIN_ROW_HEIGHT - this.pinScrollOffset);
-                    int copyX = this.panelRight - 100;
-                    int unpinX = this.panelRight - 56;
-                    int btnY = rowY + 3;
-                    Map.Entry<String, String> entry = this.pinEntries.get(index);
-                    if (mouseY >= btnY && mouseY <= btnY + 16) {
-                        if (mouseX >= copyX && mouseX <= copyX + 40) {
-                            if (this.minecraft != null) {
-                                this.minecraft.keyboardHandler.setClipboard(entry.getValue());
-                            }
-                            setStatus("Copied pin for " + entry.getKey() + ".", 0xFF55FF55);
-                            return true;
-                        }
-                        if (mouseX >= unpinX && mouseX <= unpinX + 42) {
-                            ClientKeystore.removePin(entry.getKey());
-                            setStatus("Unpinned " + entry.getKey() + ".", 0xFFFFD166);
-                            rebuildScreen();
-                            return true;
-                        }
-                    }
-                }
+            if (this.activeTab == Tab.PINS && handlePinClick(mouseX, mouseY)) {
+                return true;
+            }
+            if (this.activeTab == Tab.SETTINGS && handleSettingClick(mouseX, mouseY)) {
+                return true;
             }
         }
         return super.mouseClicked(event, doubleClick);
+    }
+
+    private boolean handlePinClick(double mouseX, double mouseY) {
+        int listTop = pinsListTop();
+        int listBottom = pinsListBottom();
+        if (mouseX < this.panelLeft + 8 || mouseX > this.panelRight - 14
+                || mouseY < listTop || mouseY > listBottom) {
+            return false;
+        }
+        int index = (int) Math.floor((mouseY - listTop + this.pinScrollOffset) / PIN_ROW_HEIGHT);
+        if (index < 0 || index >= this.pinEntries.size()) {
+            return false;
+        }
+        int rowY = (int) Math.round(listTop + index * PIN_ROW_HEIGHT - this.pinScrollOffset);
+        int copyX = this.panelRight - 100;
+        int unpinX = this.panelRight - 56;
+        int btnY = rowY + 2;
+        Map.Entry<String, String> entry = this.pinEntries.get(index);
+        if (mouseY >= btnY && mouseY <= btnY + 16) {
+            if (mouseX >= copyX && mouseX <= copyX + 40) {
+                if (this.minecraft != null) {
+                    this.minecraft.keyboardHandler.setClipboard(entry.getValue());
+                }
+                setStatus("Copied pin for " + entry.getKey() + ".", 0xFF55FF55);
+                return true;
+            }
+            if (mouseX >= unpinX && mouseX <= unpinX + 42) {
+                ClientKeystore.removePin(entry.getKey());
+                setStatus("Unpinned " + entry.getKey() + ".", 0xFFFFD166);
+                rebuildScreen();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean handleSettingClick(double mouseX, double mouseY) {
+        int listTop = settingsListTop();
+        int listBottom = settingsListBottom();
+        if (mouseX < this.panelLeft + 8 || mouseX > this.panelRight - 14
+                || mouseY < listTop || mouseY > listBottom) {
+            return false;
+        }
+        int index = (int) Math.floor((mouseY - listTop + this.settingsScrollOffset) / SETTING_ROW_HEIGHT);
+        List<SettingItem> items = buildSettingItems();
+        if (index < 0 || index >= items.size()) {
+            return false;
+        }
+        ClientConfig.Values cfg = ClientConfig.values();
+        switch (index) {
+            case 0 -> updateConfig(cfg.withKeystoreMode(cfg.keystoreMode().next()), true);
+            case 1 -> updateConfig(cfg.withStrictPinning(!cfg.strictPinning()), false);
+            case 2 -> updateConfig(cfg.withRequireTransportEncryption(!cfg.requireTransportEncryption()), false);
+            case 3 -> updateConfig(cfg.withAutoAcceptInvitePins(!cfg.autoAcceptInvitePins()), false);
+            case 4 -> updateConfig(cfg.withLockKeystoreOnDisconnect(!cfg.lockKeystoreOnDisconnect()), false);
+            case 5 -> updateConfig(cfg.withSendClientVersion(!cfg.sendClientVersion()), false);
+            case 6 -> updateConfig(cfg.withShowMultiplayerButton(!cfg.showMultiplayerButton()), false);
+            case 7 -> updateConfig(cfg.withUpdateChecker(!cfg.updateChecker()), false);
+            case 8 -> updateConfig(cfg.withShowUpdateBadge(!cfg.showUpdateBadge()), false);
+            default -> {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -432,7 +574,8 @@ public class CobbleAuthClientScreen extends Screen {
 
         graphics.centeredText(this.font, this.title, centerX, this.headerTop, 0xFFFFFFFF);
         UpdateChecker.UpdateInfo updateInfo = CobbleAuth.updateChecker().latestInfo();
-        if (updateInfo.state() == UpdateChecker.State.UPDATE_AVAILABLE) {
+        if (ClientConfig.values().showUpdateBadge()
+                && updateInfo.state() == UpdateChecker.State.UPDATE_AVAILABLE) {
             graphics.centeredText(this.font,
                     Component.literal("Update available: " + updateInfo.latestVersion()
                             + " (running " + updateInfo.currentVersion() + ")"),
@@ -463,7 +606,7 @@ public class CobbleAuthClientScreen extends Screen {
         switch (this.activeTab) {
             case DEVICE -> renderDeviceTab(graphics);
             case PINS -> renderPinsTab(graphics, mouseX, mouseY);
-            case SETTINGS -> renderSettingsTab(graphics);
+            case SETTINGS -> renderSettingsTab(graphics, mouseX, mouseY);
         }
 
         if (!this.statusText.getString().isEmpty()) {
@@ -473,37 +616,27 @@ public class CobbleAuthClientScreen extends Screen {
 
     private void renderDeviceTab(GuiGraphicsExtractor graphics) {
         int textX = this.panelLeft + 10;
-        String statusLabel;
-        int statusColor;
-        if (ClientKeystore.isLocked()) {
-            statusLabel = "Locked (Passphrase required to sign in)";
-            statusColor = 0xFFFFD166;
-        } else if (ClientKeystore.isEncryptedOnDisk()) {
-            statusLabel = "Ready (Encrypted)";
-            statusColor = 0xFF55FF55;
-        } else {
-            statusLabel = "Ready";
-            statusColor = 0xFF55FF55;
-        }
-        graphics.text(this.font, "Status: " + statusLabel, textX, this.panelTop + 11, statusColor);
+        String statusLabel = ClientKeystore.isLocked()
+                ? "Locked (unlock required to sign in)"
+                : "Ready  |  Storage: " + ClientKeystore.activeStorageLabel();
+        int stateColor = ClientKeystore.isLocked() ? 0xFFFFD166 : 0xFF55FF55;
+        int maxTopWidth = this.panelWidth - 20;
+        graphics.text(this.font, trimToWidth("Status: " + statusLabel, maxTopWidth), textX, this.panelTop + 10, stateColor);
 
-        String displayedId = this.revealKey ? ClientKeystore.publicKeyFingerprint() : "****************";
-        int maxIdWidth = (this.panelRight - 172) - textX;
-        String idLine = "Device ID: " + displayedId;
-        if (this.font.width(idLine) > maxIdWidth) {
-            idLine = this.font.plainSubstrByWidth(idLine, Math.max(20, maxIdWidth - 8)) + "...";
-        }
-        graphics.text(this.font, idLine, textX, this.panelTop + 33, 0xFFDDDDDD);
+        OsKeyring.Detection det = ClientKeystore.osKeyringDetection();
+        String keyringLine = det.available()
+                ? "OS Keyring: " + det.kind().displayName() + " (" + det.detail() + ")"
+                : "OS Keyring: Not available (" + det.detail() + ")";
+        int keyringMaxWidth = (this.panelRight - 68) - textX;
+        graphics.text(this.font, trimToWidth(keyringLine, keyringMaxWidth),
+                textX, this.panelTop + 29, det.available() ? 0xFFAAAAAA : 0xFFFFAA55);
 
-        graphics.fill(this.panelLeft + 10, this.panelTop + 53, this.panelRight - 10, this.panelTop + 54, 0xFF3A3A3A);
-        graphics.text(this.font,
-                "Device ID is hidden on screen by default.",
-                textX, this.panelTop + 61, 0xFF999999);
+        graphics.fill(this.panelLeft + 10, this.panelTop + 48, this.panelRight - 10, this.panelTop + 49, 0xFF3A3A3A);
     }
 
     private void renderPinsTab(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-        int listTop = listTop();
-        int listBottom = listBottom();
+        int listTop = pinsListTop();
+        int listBottom = pinsListBottom();
         int listLeft = this.panelLeft + 8;
         int listRight = this.panelRight - 14;
 
@@ -526,17 +659,12 @@ public class CobbleAuthClientScreen extends Screen {
                     && mouseY >= rowY && mouseY < rowY + PIN_ROW_HEIGHT - 2;
             graphics.fill(listLeft, rowY, listRight, rowY + PIN_ROW_HEIGHT - 2, rowHover ? 0x33FFFFFF : 0x1EFFFFFF);
 
-            String host = entry.getKey();
-            if (this.font.width(host) > maxHostWidth) {
-                host = this.font.plainSubstrByWidth(host, Math.max(20, maxHostWidth - 8)) + "...";
-            }
-            graphics.text(this.font, host, listLeft + 5, rowY + 3, 0xFFFFFFFF);
-            String shownPin = this.revealKey ? entry.getValue() : "••••••••••••••••";
-            graphics.text(this.font, shownPin, listLeft + 5, rowY + 12, 0xFFFFD166);
+            String host = trimToWidth(entry.getKey(), maxHostWidth);
+            graphics.text(this.font, host, listLeft + 5, rowY + 6, 0xFFFFFFFF);
 
             int copyX = this.panelRight - 100;
             int unpinX = this.panelRight - 56;
-            int btnY = rowY + 3;
+            int btnY = rowY + 2;
             boolean copyHover = mouseX >= copyX && mouseX <= copyX + 40 && mouseY >= btnY && mouseY <= btnY + 16;
             boolean unpinHover = mouseX >= unpinX && mouseX <= unpinX + 42 && mouseY >= btnY && mouseY <= btnY + 16;
 
@@ -550,50 +678,65 @@ public class CobbleAuthClientScreen extends Screen {
         }
         graphics.disableScissor();
 
-        int maxScroll = maxScroll();
-        if (maxScroll > 0) {
-            int trackH = listBottom - listTop;
-            int thumbH = Math.max(16, (int) ((double) trackH * trackH / (this.pinEntries.size() * PIN_ROW_HEIGHT)));
-            int thumbY = listTop + (int) ((trackH - thumbH) * (this.pinScrollOffset / maxScroll));
-            graphics.fill(this.panelRight - 10, listTop, this.panelRight - 7, listBottom, 0x44000000);
-            graphics.fill(this.panelRight - 10, thumbY, this.panelRight - 7, thumbY + thumbH, 0xFFAAAAAA);
-        }
+        drawScrollbar(graphics, listTop, listBottom, this.pinEntries.size() * PIN_ROW_HEIGHT,
+                this.pinScrollOffset, maxPinScroll());
     }
 
-    private void renderSettingsTab(GuiGraphicsExtractor graphics) {
-        int textX = this.panelLeft + 10;
-        int rowY = this.panelTop + 8;
-        int rowStep = 26;
-        int maxTextWidth = (this.panelRight - 66) - textX;
-        int maxUpdateTextWidth = (this.panelRight - 114) - textX;
+    private void renderSettingsTab(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        int listTop = settingsListTop();
+        int listBottom = settingsListBottom();
+        int listLeft = this.panelLeft + 8;
+        int listRight = this.panelRight - 14;
 
-        drawSettingRow(graphics, textX, rowY, maxTextWidth,
-                "Strict Server Pinning", "Require pre-pinned servers (no TOFU)");
-        drawSettingRow(graphics, textX, rowY + rowStep, maxTextWidth,
-                "Multiplayer Button", "Show CobbleAuth button in Multiplayer");
-        drawSettingRow(graphics, textX, rowY + rowStep * 2, maxUpdateTextWidth,
-                "Client Update Checker", "Check GitHub/Modrinth on launch");
-        drawSettingRow(graphics, textX, rowY + rowStep * 3, maxTextWidth,
-                "Lock Key on Disconnect", "Clear unlocked key on disconnect");
+        List<SettingItem> items = buildSettingItems();
+        graphics.enableScissor(listLeft, listTop, this.panelRight - 6, listBottom);
+        for (int i = 0; i < items.size(); i++) {
+            int rowY = (int) Math.round(listTop + i * SETTING_ROW_HEIGHT - this.settingsScrollOffset);
+            if (rowY + SETTING_ROW_HEIGHT < listTop || rowY > listBottom) {
+                continue;
+            }
+            SettingItem item = items.get(i);
+            boolean rowHover = mouseX >= listLeft && mouseX <= listRight
+                    && mouseY >= rowY && mouseY < rowY + SETTING_ROW_HEIGHT - 2;
+            graphics.fill(listLeft, rowY, listRight, rowY + SETTING_ROW_HEIGHT - 2,
+                    rowHover ? 0x33FFFFFF : 0x1EFFFFFF);
 
-        String configPath = "config/" + ClientConfig.FILE_NAME;
-        int pathX = this.panelLeft + 116;
-        if (pathX + this.font.width(configPath) <= this.panelRight - 8) {
-            int resetY = Math.min(this.panelBottom - 22, rowY + rowStep * 4 + 4);
-            graphics.text(this.font, configPath, pathX, resetY + 4, 0xFF888888);
+            int pillWidth = Math.max(44, this.font.width(item.valueText()) + 12);
+            int pillX = listRight - pillWidth - 4;
+            int pillY = rowY + 4;
+            graphics.fill(pillX, pillY, pillX + pillWidth, pillY + 16, 0xFF282E3A);
+            graphics.outline(pillX, pillY, pillWidth, 16, 0xFF5C667A);
+            graphics.centeredText(this.font, item.valueText(), pillX + pillWidth / 2, pillY + 4, item.valueColor());
+
+            int maxTextWidth = (pillX - 6) - (listLeft + 5);
+            graphics.text(this.font, trimToWidth(item.title(), maxTextWidth), listLeft + 5, rowY + 3, 0xFFFFFFFF);
+            graphics.text(this.font, trimToWidth(item.subtitle(), maxTextWidth), listLeft + 5, rowY + 13, 0xFF999999);
         }
+        graphics.disableScissor();
+
+        drawScrollbar(graphics, listTop, listBottom, items.size() * SETTING_ROW_HEIGHT,
+                this.settingsScrollOffset, maxSettingsScroll());
     }
 
-    private void drawSettingRow(
-            GuiGraphicsExtractor graphics, int x, int y, int maxWidth, String title, String subtitle) {
-        graphics.text(this.font, trimToWidth(title, maxWidth), x, y + 1, 0xFFFFFFFF);
-        graphics.text(this.font, trimToWidth(subtitle, maxWidth), x, y + 11, 0xFF999999);
+    private void drawScrollbar(
+            GuiGraphicsExtractor graphics, int top, int bottom, int contentHeight, double offset, int maxScroll) {
+        if (maxScroll <= 0 || contentHeight <= 0) {
+            return;
+        }
+        int trackH = bottom - top;
+        int thumbH = Math.max(16, (int) ((double) trackH * trackH / contentHeight));
+        int thumbY = top + (int) ((trackH - thumbH) * (offset / maxScroll));
+        graphics.fill(this.panelRight - 10, top, this.panelRight - 7, bottom, 0x44000000);
+        graphics.fill(this.panelRight - 10, thumbY, this.panelRight - 7, thumbY + thumbH, 0xFFAAAAAA);
     }
 
     private String trimToWidth(String text, int maxWidth) {
+        if (maxWidth <= 0) {
+            return "";
+        }
         if (this.font.width(text) <= maxWidth) {
             return text;
         }
-        return this.font.plainSubstrByWidth(text, Math.max(16, maxWidth - 8)) + "...";
+        return this.font.plainSubstrByWidth(text, Math.max(12, maxWidth - 8)) + "...";
     }
 }

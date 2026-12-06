@@ -4,6 +4,7 @@ import dev.cobbleauth.common.ClientConfig;
 import dev.cobbleauth.common.ClientKeystore;
 import dev.cobbleauth.common.CobbleAuth;
 import dev.cobbleauth.common.InvitePin;
+import dev.cobbleauth.common.OsKeyring;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -28,10 +29,16 @@ public final class CobbleAuthClothConfig {
         ClientConfig.Values current = ClientConfig.values();
         ClientConfig.Values defaults = ClientConfig.Values.defaults();
 
+        final ClientConfig.KeystoreMode[] keystoreMode = {current.keystoreMode()};
+        final String[] manualKeystorePath = {current.manualKeystorePath()};
         final boolean[] strictPinning = {current.strictPinning()};
+        final boolean[] requireTransportEncryption = {current.requireTransportEncryption()};
+        final boolean[] autoAcceptInvitePins = {current.autoAcceptInvitePins()};
+        final boolean[] lockOnDisconnect = {current.lockKeystoreOnDisconnect()};
+        final boolean[] sendClientVersion = {current.sendClientVersion()};
         final boolean[] showMultiplayerButton = {current.showMultiplayerButton()};
         final boolean[] updateChecker = {current.updateChecker()};
-        final boolean[] lockOnDisconnect = {current.lockKeystoreOnDisconnect()};
+        final boolean[] showUpdateBadge = {current.showUpdateBadge()};
 
         List<String> currentPins = new ArrayList<>();
         for (Map.Entry<String, String> entry : ClientKeystore.listPins().entrySet()) {
@@ -45,35 +52,37 @@ public final class CobbleAuthClothConfig {
 
         ConfigEntryBuilder entries = builder.entryBuilder();
 
-        ConfigCategory general = builder.getOrCreateCategory(Component.literal("Client Settings"));
-        general.addEntry(entries.startBooleanToggle(
-                        Component.literal("Strict Server Pinning (No TOFU)"),
-                        strictPinning[0])
-                .setDefaultValue(defaults.strictPinning())
-                .setTooltip(Component.literal(
-                        "Require servers to be pre-pinned before signing login instead of trusting on first join."))
-                .setSaveConsumer(v -> strictPinning[0] = v)
+        ConfigCategory keystoreCat = builder.getOrCreateCategory(Component.literal("Keystore"));
+        OsKeyring.Detection detected = ClientKeystore.refreshKeyringDetection();
+        String detectText = detected.available()
+                ? detected.kind().displayName() + " (" + detected.detail() + ")"
+                : "Not available (" + detected.detail() + ")";
+        keystoreCat.addEntry(entries.startTextDescription(
+                        Component.literal("Active Storage: " + ClientKeystore.activeStorageLabel()
+                                + "  |  OS Keyring: " + detectText))
                 .build());
 
-        general.addEntry(entries.startBooleanToggle(
-                        Component.literal("Multiplayer Screen Button"),
-                        showMultiplayerButton[0])
-                .setDefaultValue(defaults.showMultiplayerButton())
+        keystoreCat.addEntry(entries.startEnumSelector(
+                        Component.literal("Keystore Mode"),
+                        ClientConfig.KeystoreMode.class,
+                        keystoreMode[0])
+                .setDefaultValue(defaults.keystoreMode())
+                .setEnumNameProvider(mode -> Component.literal(((ClientConfig.KeystoreMode) mode).displayName()))
                 .setTooltip(Component.literal(
-                        "Show the CobbleAuth button on the Multiplayer server list screen."))
-                .setSaveConsumer(v -> showMultiplayerButton[0] = v)
+                        "Auto uses OS Keyring; OS Keyring enforces it; Passphrase uses a password; Game Folder uses cobbleauth-DoNotCopyThisFolder; Manual uses a custom path."))
+                .setSaveConsumer(v -> keystoreMode[0] = v)
                 .build());
 
-        general.addEntry(entries.startBooleanToggle(
-                        Component.literal("Client Update Checker"),
-                        updateChecker[0])
-                .setDefaultValue(defaults.updateChecker())
+        keystoreCat.addEntry(entries.startStrField(
+                        Component.literal("Manual Keystore Path"),
+                        manualKeystorePath[0])
+                .setDefaultValue(defaults.manualKeystorePath())
                 .setTooltip(Component.literal(
-                        "Check GitHub Releases asynchronously on client startup for newer CobbleAuth versions."))
-                .setSaveConsumer(v -> updateChecker[0] = v)
+                        "Custom directory or .key file path used only when Keystore Mode is Manual Keystore."))
+                .setSaveConsumer(v -> manualKeystorePath[0] = v == null ? "" : v.trim())
                 .build());
 
-        general.addEntry(entries.startBooleanToggle(
+        keystoreCat.addEntry(entries.startBooleanToggle(
                         Component.literal("Auto-Lock Key on Disconnect"),
                         lockOnDisconnect[0])
                 .setDefaultValue(defaults.lockKeystoreOnDisconnect())
@@ -82,12 +91,77 @@ public final class CobbleAuthClothConfig {
                 .setSaveConsumer(v -> lockOnDisconnect[0] = v)
                 .build());
 
-        ConfigCategory pins = builder.getOrCreateCategory(Component.literal("Pinned Servers"));
-        pins.addEntry(entries.startTextDescription(
+        ConfigCategory securityCat = builder.getOrCreateCategory(Component.literal("Connection & Security"));
+        securityCat.addEntry(entries.startBooleanToggle(
+                        Component.literal("Strict Server Pinning (No TOFU)"),
+                        strictPinning[0])
+                .setDefaultValue(defaults.strictPinning())
+                .setTooltip(Component.literal(
+                        "Require servers to be pre-pinned before signing login instead of trusting on first join."))
+                .setSaveConsumer(v -> strictPinning[0] = v)
+                .build());
+
+        securityCat.addEntry(entries.startBooleanToggle(
+                        Component.literal("Require Transport Encryption"),
+                        requireTransportEncryption[0])
+                .setDefaultValue(defaults.requireTransportEncryption())
+                .setTooltip(Component.literal(
+                        "Abort login if a server does not offer X25519 + AES-GCM link encryption."))
+                .setSaveConsumer(v -> requireTransportEncryption[0] = v)
+                .build());
+
+        securityCat.addEntry(entries.startBooleanToggle(
+                        Component.literal("Auto-Accept Invite Pins"),
+                        autoAcceptInvitePins[0])
+                .setDefaultValue(defaults.autoAcceptInvitePins())
+                .setTooltip(Component.literal(
+                        "Automatically pre-pin cobbleauth://pin?... and #cobbleauth=... server links when joining."))
+                .setSaveConsumer(v -> autoAcceptInvitePins[0] = v)
+                .build());
+
+        securityCat.addEntry(entries.startBooleanToggle(
+                        Component.literal("Send Client Version in Proof"),
+                        sendClientVersion[0])
+                .setDefaultValue(defaults.sendClientVersion())
+                .setTooltip(Component.literal(
+                        "Include the CobbleAuth version string in login proof packets (disable to send 'hidden')."))
+                .setSaveConsumer(v -> sendClientVersion[0] = v)
+                .build());
+
+        ConfigCategory uiCat = builder.getOrCreateCategory(Component.literal("Interface & Updates"));
+        uiCat.addEntry(entries.startBooleanToggle(
+                        Component.literal("Multiplayer Screen Button"),
+                        showMultiplayerButton[0])
+                .setDefaultValue(defaults.showMultiplayerButton())
+                .setTooltip(Component.literal(
+                        "Show the CobbleAuth button on the Multiplayer server list screen."))
+                .setSaveConsumer(v -> showMultiplayerButton[0] = v)
+                .build());
+
+        uiCat.addEntry(entries.startBooleanToggle(
+                        Component.literal("Client Update Checker"),
+                        updateChecker[0])
+                .setDefaultValue(defaults.updateChecker())
+                .setTooltip(Component.literal(
+                        "Check GitHub Releases asynchronously on client startup for newer CobbleAuth versions."))
+                .setSaveConsumer(v -> updateChecker[0] = v)
+                .build());
+
+        uiCat.addEntry(entries.startBooleanToggle(
+                        Component.literal("Show Update Badge in GUI"),
+                        showUpdateBadge[0])
+                .setDefaultValue(defaults.showUpdateBadge())
+                .setTooltip(Component.literal(
+                        "Display an update banner in the CobbleAuth client screen when a newer version is found."))
+                .setSaveConsumer(v -> showUpdateBadge[0] = v)
+                .build());
+
+        ConfigCategory pinsCat = builder.getOrCreateCategory(Component.literal("Pinned Servers"));
+        pinsCat.addEntry(entries.startTextDescription(
                         Component.literal(
                                 "Accepted formats: host[:port]=<16hex>, host#cobbleauth=<16hex>, or cobbleauth://pin?host=...&fp=..."))
                 .build());
-        pins.addEntry(entries.startStrList(Component.literal("Saved Server Pins"), editedPins)
+        pinsCat.addEntry(entries.startStrList(Component.literal("Saved Server Pins"), editedPins)
                 .setDefaultValue(List.of())
                 .setCellErrorSupplier(raw -> parsePinEntry(raw).isPresent()
                         ? Optional.empty()
@@ -98,24 +172,38 @@ public final class CobbleAuthClothConfig {
                 })
                 .build());
 
-        ConfigCategory device = builder.getOrCreateCategory(Component.literal("Device"));
+        ConfigCategory statusCat = builder.getOrCreateCategory(Component.literal("Device Status"));
         String keyState = ClientKeystore.isLocked()
-                ? "Locked (passphrase prompt opens on connect)"
-                : (ClientKeystore.isEncryptedOnDisk() ? "Ready (Encrypted)" : "Ready");
-        device.addEntry(entries.startTextDescription(
-                        Component.literal("Version: " + CobbleAuth.VERSION + "  |  Keystore Status: " + keyState))
+                ? "Locked (unlock prompt appears on server connect)"
+                : "Ready";
+        statusCat.addEntry(entries.startTextDescription(
+                        Component.literal("CobbleAuth v" + CobbleAuth.VERSION
+                                + "  |  Keystore: " + keyState
+                                + "  |  Backend: " + ClientKeystore.activeStorageLabel()))
                 .build());
-        device.addEntry(entries.startTextDescription(
-                        Component.literal("Device ID is hidden on screen by default for privacy."))
+        statusCat.addEntry(entries.startTextDescription(
+                        Component.literal("Device keys and fingerprints are completely hidden from screen output."))
                 .build());
 
         builder.setSavingRunnable(() -> {
+            ClientConfig.Values previous = ClientConfig.values();
+            ClientConfig.Values next = new ClientConfig.Values(
+                    keystoreMode[0],
+                    manualKeystorePath[0],
+                    strictPinning[0],
+                    requireTransportEncryption[0],
+                    autoAcceptInvitePins[0],
+                    lockOnDisconnect[0],
+                    sendClientVersion[0],
+                    showMultiplayerButton[0],
+                    updateChecker[0],
+                    showUpdateBadge[0]);
             try {
-                ClientConfig.save(new ClientConfig.Values(
-                        strictPinning[0],
-                        showMultiplayerButton[0],
-                        updateChecker[0],
-                        lockOnDisconnect[0]));
+                ClientConfig.save(next);
+                if (previous.keystoreMode() != next.keystoreMode()
+                        || !previous.manualKeystorePath().equals(next.manualKeystorePath())) {
+                    ClientKeystore.reloadFromConfig();
+                }
             } catch (IOException e) {
                 CobbleAuth.LOGGER.log(System.Logger.Level.ERROR,
                         "Failed to save client config: " + e.getMessage());

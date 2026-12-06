@@ -9,13 +9,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyPair;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ClientKeystoreTest {
     @TempDir
     Path config;
+
+    @AfterEach
+    void cleanupMocks() {
+        OsKeyring.setBackendForTest(null);
+        ClientConfig.init(null);
+    }
 
     @Test
     void generatesAndReloadsPlaintextKeypair() {
@@ -133,5 +143,110 @@ class ClientKeystoreTest {
         ClientKeystore.unlock(secret);
         assertFalse(ClientKeystore.isLocked());
         assertNotNull(ClientKeystore.privateKey());
+    }
+
+    @Test
+    void osKeyringWrapsAndAutoUnlocksWithoutPassphrasePrompt() throws Exception {
+        Map<String, String> keyringStore = new HashMap<>();
+        OsKeyring.setBackendForTest(new OsKeyring.Backend() {
+            @Override
+            public OsKeyring.Detection detect() {
+                return new OsKeyring.Detection(OsKeyring.Kind.LINUX_SECRET_SERVICE, "mock-gnome");
+            }
+
+            @Override
+            public Optional<String> loadSecret(Path configDir, String account) {
+                return Optional.ofNullable(keyringStore.get(account));
+            }
+
+            @Override
+            public boolean storeSecret(Path configDir, String account, String secret) {
+                keyringStore.put(account, secret);
+                return true;
+            }
+
+            @Override
+            public void deleteSecret(Path configDir, String account) {
+                keyringStore.remove(account);
+            }
+        });
+
+        Path dir = config.resolve("keyring-instance/config");
+        ClientConfig.Values autoCfg = ClientConfig.Values.defaults().withKeystoreMode(ClientConfig.KeystoreMode.AUTO);
+        ClientKeystore.initWithConfig(dir, autoCfg, null);
+
+        assertTrue(ClientKeystore.isEncryptedOnDisk());
+        assertTrue(ClientKeystore.isOsKeyringBacked());
+        assertFalse(ClientKeystore.isLocked());
+        assertTrue(KeystoreCrypto.isEncrypted(Files.readString(dir.resolve("client.key"))));
+        String firstPub = ClientKeystore.publicKey();
+
+        // Reload without passphrase unlocks automatically from the OS keyring
+        ClientKeystore.initWithConfig(dir, autoCfg, null);
+        assertFalse(ClientKeystore.isLocked());
+        assertTrue(ClientKeystore.isOsKeyringBacked());
+        assertEquals(firstPub, ClientKeystore.publicKey());
+    }
+
+    @Test
+    void supportsGameFolderDoNotCopyAndManualCustomPath() throws Exception {
+        Path instanceRoot = config.resolve("game-instance");
+        Path cfgDir = instanceRoot.resolve("config");
+        ClientConfig.Values gameFolderCfg = ClientConfig.Values.defaults()
+                .withKeystoreMode(ClientConfig.KeystoreMode.GAME_FOLDER);
+        ClientKeystore.initWithConfig(cfgDir, gameFolderCfg, null);
+
+        Path doNotCopyDir = instanceRoot.resolve("cobbleauth-DoNotCopyThisFolder");
+        assertTrue(Files.exists(doNotCopyDir.resolve("client.key")));
+        assertTrue(Files.exists(doNotCopyDir.resolve("client.pub")));
+        assertTrue(Files.exists(doNotCopyDir.resolve("DO_NOT_COPY_OR_SHARE.txt")));
+        String gameFolderPub = ClientKeystore.publicKey();
+
+        Path customKey = config.resolve("portable/alt.key");
+        ClientConfig.Values manualCfg = ClientConfig.Values.defaults()
+                .withKeystoreMode(ClientConfig.KeystoreMode.MANUAL)
+                .withManualKeystorePath(customKey.toString());
+        ClientKeystore.initWithConfig(cfgDir, manualCfg, null);
+
+        assertTrue(Files.exists(customKey));
+        assertTrue(Files.exists(config.resolve("portable/alt.pub")));
+        assertTrue(ClientKeystore.isManualMode());
+        assertFalse(gameFolderPub.equals(ClientKeystore.publicKey()));
+    }
+
+    @Test
+    void handshakeRespectsRequireTransportEncryptionAndHideClientVersion() throws Exception {
+        Path dir = config.resolve("handshake-opts");
+        ClientKeystore.init(dir, null);
+        KeyPair serverKeys = Crypto.generateKeyPair();
+        String nonce = java.util.HexFormat.of().formatHex(Crypto.randomBytes(16));
+        long now = System.currentTimeMillis();
+        String serverFp = Crypto.fingerprint(serverKeys.getPublic());
+        byte[] serverSig = Crypto.sign(
+                serverKeys.getPrivate(),
+                Crypto.challengeTranscript("cobbleauth-server", serverFp, nonce, now, ""));
+        byte[] challengeBytes = HandshakeWire.encodeChallenge(new HandshakeWire.Challenge(
+                nonce,
+                "cobbleauth-server",
+                Crypto.encode(serverKeys.getPublic()),
+                now,
+                serverSig,
+                ""));
+
+        ClientConfig.save(ClientConfig.Values.defaults().withRequireTransportEncryption(true));
+        ClientHandshakeLogic.ChallengeOutcome rejected = ClientHandshakeLogic.processChallenge(
+                challengeBytes, "127.0.0.1:25565", null);
+        assertFalse(rejected.ok());
+        assertTrue(rejected.errorMessage().contains("transport encryption"));
+
+        ClientConfig.save(ClientConfig.Values.defaults()
+                .withRequireTransportEncryption(false)
+                .withSendClientVersion(false));
+        ClientHandshakeLogic.ChallengeOutcome accepted = ClientHandshakeLogic.processChallenge(
+                challengeBytes, "127.0.0.1:25565", null);
+        assertTrue(accepted.ok());
+        HandshakeWire.Proof proof = HandshakeWire.readProof(
+                io.netty.buffer.Unpooled.wrappedBuffer(accepted.proofBytes()));
+        assertEquals("hidden", proof.version());
     }
 }

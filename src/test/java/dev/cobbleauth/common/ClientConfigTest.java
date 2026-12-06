@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,21 +16,38 @@ class ClientConfigTest {
     @TempDir
     Path tempDir;
 
+    @AfterEach
+    void resetStaticConfig() {
+        ClientConfig.init(null);
+    }
+
     @Test
     void createsDefaultsAndPersistsSavesAndReset() throws Exception {
         ClientConfig.init(tempDir);
         ClientConfig.Values defaults = ClientConfig.values();
+        assertEquals(ClientConfig.KeystoreMode.AUTO, defaults.keystoreMode());
+        assertEquals("", defaults.manualKeystorePath());
         assertFalse(defaults.strictPinning());
+        assertFalse(defaults.requireTransportEncryption());
+        assertTrue(defaults.autoAcceptInvitePins());
+        assertFalse(defaults.lockKeystoreOnDisconnect());
+        assertTrue(defaults.sendClientVersion());
         assertTrue(defaults.showMultiplayerButton());
         assertTrue(defaults.updateChecker());
-        assertFalse(defaults.lockKeystoreOnDisconnect());
+        assertTrue(defaults.showUpdateBadge());
         assertTrue(Files.exists(tempDir.resolve(ClientConfig.FILE_NAME)));
 
         ClientConfig.Values updated = defaults
+                .withKeystoreMode(ClientConfig.KeystoreMode.GAME_FOLDER)
+                .withManualKeystorePath("/custom/keys/alt.key")
                 .withStrictPinning(true)
+                .withRequireTransportEncryption(true)
+                .withAutoAcceptInvitePins(false)
+                .withLockKeystoreOnDisconnect(true)
+                .withSendClientVersion(false)
                 .withShowMultiplayerButton(false)
                 .withUpdateChecker(false)
-                .withLockKeystoreOnDisconnect(true);
+                .withShowUpdateBadge(false);
         ClientConfig.save(updated);
 
         ClientConfig.init(tempDir);
@@ -41,16 +59,17 @@ class ClientConfigTest {
     }
 
     @Test
-    void logsInvalidBooleansAndUnknownKeysAndFallsBackToDefaults() throws Exception {
+    void logsInvalidModesBooleansAndUnknownKeysAndFallsBackToDefaults() throws Exception {
         Files.writeString(
                 tempDir.resolve(ClientConfig.FILE_NAME),
-                "strict_pinning=maybe\nshow_multiplayer_button=false\nmade_up_key=123\n");
+                "keystore_mode=galactic\nstrict_pinning=maybe\nrequire_transport_encryption=true\nmade_up_key=123\n");
         List<String> errors = new ArrayList<>();
 
         ClientConfig.init(tempDir, errors::add);
+        assertEquals(ClientConfig.KeystoreMode.AUTO, ClientConfig.values().keystoreMode());
         assertFalse(ClientConfig.values().strictPinning());
-        assertFalse(ClientConfig.values().showMultiplayerButton());
-        assertTrue(ClientConfig.values().updateChecker());
+        assertTrue(ClientConfig.values().requireTransportEncryption());
+        assertTrue(errors.stream().anyMatch(e -> e.contains("keystore_mode")));
         assertTrue(errors.stream().anyMatch(e -> e.contains("strict_pinning")));
         assertTrue(errors.stream().anyMatch(e -> e.contains("made_up_key")));
     }

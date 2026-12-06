@@ -7,12 +7,15 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.PrivateKey;
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.TreeMap;
 
-/** Client-side device key and server fingerprint pin store. */
+/** Client-side device key, OS keyring / manual keystore integration, and server fingerprint pin store. */
 public final class ClientKeystore {
     public enum PrePinResult {
         PINNED,
@@ -20,6 +23,9 @@ public final class ClientKeystore {
         MISMATCH
     }
 
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private static Path baseConfigDirectory;
     private static Path keyFile;
     private static Path publicFile;
     private static Path pinFile;
@@ -27,27 +33,74 @@ public final class ClientKeystore {
     private static String encodedPublicKey;
     private static String encryptedKeyMaterial;
     private static boolean encryptedOnDisk;
+    private static boolean osKeyringBacked;
+    private static boolean manualModeActive;
     private static boolean locked;
+    private static OsKeyring.Detection keyringDetection =
+            new OsKeyring.Detection(OsKeyring.Kind.NONE, "Not probed yet");
     private static Properties pins;
 
     private ClientKeystore() {
     }
 
     public static void init(Path configDirectory) {
-        init(configDirectory, passphrase());
+        initInternal(configDirectory, passphrase(), ClientConfig.values());
     }
 
     static synchronized void init(Path configDirectory, char[] passphrase) {
+        initInternal(configDirectory, passphrase, ClientConfig.Values.defaults().withKeystoreMode(ClientConfig.KeystoreMode.MANUAL));
+    }
+
+    static synchronized void initWithConfig(
+            Path configDirectory, ClientConfig.Values config, char[] passphrase) {
+        initInternal(configDirectory, passphrase, config);
+    }
+
+    public static synchronized void reloadFromConfig() {
+        if (baseConfigDirectory != null) {
+            initInternal(baseConfigDirectory, passphrase(), ClientConfig.values());
+        }
+    }
+
+    private static synchronized void initInternal(
+            Path configDirectory, char[] passphrase, ClientConfig.Values cfg) {
         try {
             Files.createDirectories(configDirectory);
-            keyFile = configDirectory.resolve("client.key");
-            publicFile = configDirectory.resolve("client.pub");
+            baseConfigDirectory = configDirectory;
             pinFile = configDirectory.resolve("servers.properties");
             privateKey = null;
             encodedPublicKey = null;
             encryptedKeyMaterial = null;
             encryptedOnDisk = false;
+            osKeyringBacked = false;
             locked = false;
+
+            ClientConfig.Values effectiveCfg = cfg != null ? cfg : ClientConfig.Values.defaults();
+            ClientConfig.KeystoreMode mode = effectiveCfg.keystoreMode();
+            manualModeActive = mode == ClientConfig.KeystoreMode.MANUAL;
+            keyringDetection = OsKeyring.detect();
+
+            Path[] resolvedPaths = resolveKeyPaths(configDirectory, effectiveCfg);
+            keyFile = resolvedPaths[0];
+            publicFile = resolvedPaths[1];
+            if (keyFile.getParent() != null) {
+                Files.createDirectories(keyFile.getParent());
+            }
+
+            boolean allowKeyring = mode == ClientConfig.KeystoreMode.AUTO
+                    || mode == ClientConfig.KeystoreMode.OS_KEYRING;
+
+            if (mode == ClientConfig.KeystoreMode.GAME_FOLDER && keyFile.getParent() != null) {
+                Path notice = keyFile.getParent().resolve("DO_NOT_COPY_OR_SHARE.txt");
+                if (!Files.exists(notice)) {
+                    StorageFiles.writeAtomic(
+                            notice,
+                            ("This folder holds your personal CobbleAuth device private key (client.key).\n"
+                                    + "Do NOT copy, zip, or upload cobbleauth-DoNotCopyThisFolder/ when sharing modpacks or logs.\n")
+                                    .getBytes(StandardCharsets.UTF_8),
+                            false);
+                }
+            }
 
             if (Files.exists(keyFile) && Files.exists(publicFile)) {
                 StorageFiles.setOwnerOnlyPermissions(keyFile);
@@ -56,17 +109,34 @@ public final class ClientKeystore {
                 if (KeystoreCrypto.isEncrypted(stored)) {
                     encryptedOnDisk = true;
                     encryptedKeyMaterial = stored;
-                    if (passphrase == null || passphrase.length == 0) {
-                        locked = true;
-                        CobbleAuth.LOGGER.log(System.Logger.Level.INFO,
-                                "Client keystore is encrypted; decryption deferred until multiplayer join");
-                    } else {
+                    if (passphrase != null && passphrase.length > 0) {
                         String decrypted = KeystoreCrypto.decrypt(stored, passphrase);
                         privateKey = Crypto.decodePrivateKey(decrypted);
                         locked = false;
+                    } else if (allowKeyring && keyringDetection.available()) {
+                        Optional<String> secret = OsKeyring.loadSecret(configDirectory);
+                        if (secret.isPresent()) {
+                            try {
+                                String decrypted = KeystoreCrypto.decrypt(stored, secret.get().toCharArray());
+                                privateKey = Crypto.decodePrivateKey(decrypted);
+                                osKeyringBacked = true;
+                                locked = false;
+                            } catch (GeneralSecurityException wrongSecret) {
+                                locked = true;
+                            }
+                        } else {
+                            locked = true;
+                        }
+                    } else {
+                        locked = true;
+                        CobbleAuth.LOGGER.log(System.Logger.Level.INFO,
+                                "Client keystore is encrypted; decryption deferred until multiplayer join");
                     }
                 } else {
                     privateKey = Crypto.decodePrivateKey(stored);
+                    if (allowKeyring && keyringDetection.available()) {
+                        wrapWithOsKeyring(configDirectory, stored);
+                    }
                 }
             } else {
                 KeyPair pair = Crypto.generateKeyPair();
@@ -77,9 +147,14 @@ public final class ClientKeystore {
                     stored = KeystoreCrypto.encrypt(stored, passphrase);
                     encryptedOnDisk = true;
                     encryptedKeyMaterial = stored;
-                } else {
-                    CobbleAuth.LOGGER.log(System.Logger.Level.WARNING,
-                            "COBBLEAUTH_KEYSTORE_PASSPHRASE not set; client key stored in plaintext");
+                } else if (allowKeyring && keyringDetection.available()) {
+                    String secret = generateKeyringSecret();
+                    if (OsKeyring.storeSecret(configDirectory, secret)) {
+                        stored = KeystoreCrypto.encrypt(stored, secret.toCharArray());
+                        encryptedOnDisk = true;
+                        encryptedKeyMaterial = stored;
+                        osKeyringBacked = true;
+                    }
                 }
                 StorageFiles.writeAtomic(keyFile, stored.getBytes(StandardCharsets.UTF_8), true);
                 StorageFiles.writeAtomic(publicFile, encodedPublicKey.getBytes(StandardCharsets.UTF_8), false);
@@ -97,12 +172,121 @@ public final class ClientKeystore {
         }
     }
 
+    private static Path[] resolveKeyPaths(Path configDir, ClientConfig.Values cfg) {
+        if (cfg.keystoreMode() == ClientConfig.KeystoreMode.GAME_FOLDER) {
+            Path gameDir = configDir.toAbsolutePath().normalize().getParent();
+            if (gameDir == null) {
+                gameDir = configDir;
+            }
+            Path folder = gameDir.resolve("cobbleauth-DoNotCopyThisFolder");
+            return new Path[] { folder.resolve("client.key"), folder.resolve("client.pub") };
+        }
+        if (cfg.keystoreMode() != ClientConfig.KeystoreMode.MANUAL
+                || cfg.manualKeystorePath() == null
+                || cfg.manualKeystorePath().isBlank()) {
+            return new Path[] { configDir.resolve("client.key"), configDir.resolve("client.pub") };
+        }
+        Path custom = Path.of(cfg.manualKeystorePath().trim());
+        if (!custom.isAbsolute()) {
+            custom = configDir.resolve(custom).normalize();
+        }
+        String fileName = custom.getFileName() == null ? "" : custom.getFileName().toString();
+        if (Files.isDirectory(custom) || !fileName.endsWith(".key")) {
+            return new Path[] { custom.resolve("client.key"), custom.resolve("client.pub") };
+        }
+        Path parent = custom.getParent() != null ? custom.getParent() : configDir;
+        String pubName = "client.key".equals(fileName)
+                ? "client.pub"
+                : fileName.substring(0, fileName.length() - 4) + ".pub";
+        return new Path[] { custom, parent.resolve(pubName) };
+    }
+
+    private static void wrapWithOsKeyring(Path configDir, String encodedPrivateKey)
+            throws GeneralSecurityException, IOException {
+        Optional<String> existingSecret = OsKeyring.loadSecret(configDir);
+        String secret = existingSecret.orElseGet(ClientKeystore::generateKeyringSecret);
+        if (existingSecret.isPresent() || OsKeyring.storeSecret(configDir, secret)) {
+            String encrypted = KeystoreCrypto.encrypt(encodedPrivateKey, secret.toCharArray());
+            StorageFiles.writeAtomic(keyFile, encrypted.getBytes(StandardCharsets.UTF_8), true);
+            encryptedOnDisk = true;
+            encryptedKeyMaterial = encrypted;
+            osKeyringBacked = true;
+        }
+    }
+
+    private static String generateKeyringSecret() {
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
     private static char[] passphrase() {
         String value = System.getenv("COBBLEAUTH_KEYSTORE_PASSPHRASE");
         if (value == null || value.isEmpty()) {
             value = System.getenv("ENDOAUTH_KEYSTORE_PASSPHRASE");
         }
         return value == null || value.isEmpty() ? null : value.toCharArray();
+    }
+
+    public static synchronized OsKeyring.Detection osKeyringDetection() {
+        return keyringDetection;
+    }
+
+    public static synchronized OsKeyring.Detection refreshKeyringDetection() {
+        keyringDetection = OsKeyring.detect();
+        return keyringDetection;
+    }
+
+    public static synchronized boolean isOsKeyringBacked() {
+        return osKeyringBacked;
+    }
+
+    public static synchronized boolean isManualMode() {
+        return manualModeActive;
+    }
+
+    public static synchronized String keyFilePathString() {
+        return keyFile == null ? "" : keyFile.toAbsolutePath().normalize().toString();
+    }
+
+    public static synchronized String activeStorageLabel() {
+        if (osKeyringBacked) {
+            return keyringDetection.available() ? keyringDetection.kind().displayName() : "OS Keyring";
+        }
+        if (ClientConfig.values().keystoreMode() == ClientConfig.KeystoreMode.GAME_FOLDER) {
+            return encryptedOnDisk ? "Game Folder (Passphrase)" : "Game Folder (DoNotCopy)";
+        }
+        if (manualModeActive) {
+            return encryptedOnDisk ? "Manual File (Passphrase)" : "Manual File";
+        }
+        if (encryptedOnDisk) {
+            return "Passphrase File";
+        }
+        return "Local File";
+    }
+
+    public static synchronized boolean tryUnlockWithOsKeyring() {
+        if (!locked || baseConfigDirectory == null || encryptedKeyMaterial == null) {
+            return !locked;
+        }
+        OsKeyring.Detection det = OsKeyring.detect();
+        keyringDetection = det;
+        if (!det.available()) {
+            return false;
+        }
+        Optional<String> secret = OsKeyring.loadSecret(baseConfigDirectory);
+        if (secret.isEmpty()) {
+            return false;
+        }
+        try {
+            String decrypted = KeystoreCrypto.decrypt(encryptedKeyMaterial, secret.get().toCharArray());
+            privateKey = Crypto.decodePrivateKey(decrypted);
+            osKeyringBacked = true;
+            locked = false;
+            return true;
+        } catch (GeneralSecurityException e) {
+            return false;
+        }
     }
 
     public static synchronized boolean isLocked() {
@@ -158,17 +342,21 @@ public final class ClientKeystore {
         if (locked) {
             throw new IllegalStateException("Unlock keystore before encrypting");
         }
-        if (encryptedOnDisk) {
-            throw new IllegalStateException("Keystore is already encrypted");
-        }
         if (privateKey == null) {
             throw new IllegalStateException("Client keystore not initialized");
+        }
+        if (encryptedOnDisk && !osKeyringBacked) {
+            throw new IllegalStateException("Keystore is already encrypted");
         }
         if (newPassphrase == null || newPassphrase.length == 0) {
             throw new GeneralSecurityException("Passphrase must not be empty");
         }
         String encrypted = KeystoreCrypto.encrypt(Crypto.encode(privateKey), newPassphrase);
         StorageFiles.writeAtomic(keyFile, encrypted.getBytes(StandardCharsets.UTF_8), true);
+        if (osKeyringBacked && baseConfigDirectory != null) {
+            OsKeyring.deleteSecret(baseConfigDirectory);
+            osKeyringBacked = false;
+        }
         encryptedOnDisk = true;
         encryptedKeyMaterial = encrypted;
     }
@@ -178,7 +366,7 @@ public final class ClientKeystore {
         if (newPassphrase == null || newPassphrase.length == 0) {
             throw new GeneralSecurityException("New passphrase must not be empty");
         }
-        if (!encryptedOnDisk) {
+        if (!encryptedOnDisk || osKeyringBacked) {
             encryptKey(newPassphrase);
             return;
         }

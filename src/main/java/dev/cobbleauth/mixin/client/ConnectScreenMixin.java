@@ -3,6 +3,7 @@ package dev.cobbleauth.mixin.client;
 import dev.cobbleauth.client.CobbleAuthPassphraseScreen;
 import dev.cobbleauth.client.CobbleAuthPinMismatchScreen;
 import dev.cobbleauth.client.ScreenCompat;
+import dev.cobbleauth.common.ClientConfig;
 import dev.cobbleauth.common.ClientKeystore;
 import dev.cobbleauth.common.InvitePin;
 import java.util.Optional;
@@ -39,30 +40,32 @@ public abstract class ConnectScreenMixin {
                 InvitePin.ParsedInvite invite = inviteOpt.get();
                 String cleanHost = InvitePin.extractHost(serverData.ip);
                 ServerData cleanData = new ServerData(serverData.name, cleanHost, serverData.type());
-                ClientKeystore.PrePinResult pinResult =
-                        ClientKeystore.prePin(invite.normalizedPinKey(), invite.fingerprint());
-                if (pinResult == ClientKeystore.PrePinResult.MISMATCH) {
-                    String expected = ClientKeystore.getPin(invite.normalizedPinKey());
-                    ScreenCompat.setScreen(minecraft, new CobbleAuthPinMismatchScreen(
-                            parent,
-                            invite.normalizedPinKey(),
-                            expected,
-                            invite.fingerprint(),
-                            () -> ConnectScreen.startConnecting(
-                                    parent,
-                                    minecraft,
-                                    ServerAddress.parseString(cleanHost),
-                                    cleanData,
-                                    isQuickPlay,
-                                    transferState)));
-                    ci.cancel();
-                    return;
+                if (ClientConfig.values().autoAcceptInvitePins()) {
+                    ClientKeystore.PrePinResult pinResult =
+                            ClientKeystore.prePin(invite.normalizedPinKey(), invite.fingerprint());
+                    if (pinResult == ClientKeystore.PrePinResult.MISMATCH) {
+                        String expected = ClientKeystore.getPin(invite.normalizedPinKey());
+                        ScreenCompat.setScreen(minecraft, new CobbleAuthPinMismatchScreen(
+                                parent,
+                                invite.normalizedPinKey(),
+                                expected,
+                                invite.fingerprint(),
+                                () -> ConnectScreen.startConnecting(
+                                        parent,
+                                        minecraft,
+                                        ServerAddress.parseString(cleanHost),
+                                        cleanData,
+                                        isQuickPlay,
+                                        transferState)));
+                        ci.cancel();
+                        return;
+                    }
                 }
                 effectiveData = cleanData;
             }
         }
 
-        if (ClientKeystore.isLocked()) {
+        if (ClientKeystore.isLocked() && !ClientKeystore.tryUnlockWithOsKeyring()) {
             final ServerData nextData = effectiveData;
             ScreenCompat.setScreen(minecraft, new CobbleAuthPassphraseScreen(
                     parent,

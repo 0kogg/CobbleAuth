@@ -3,6 +3,7 @@ package dev.cobbleauth.client;
 import dev.cobbleauth.common.ClientKeystore;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -13,6 +14,10 @@ import net.minecraft.util.FormattedCharSequence;
 
 /** Optional sub-screen for encrypting client.key with a passphrase or rotating an existing passphrase. */
 public final class CobbleAuthPassphraseManageScreen extends Screen {
+    private static final String PASSPHRASE_ALPHABET =
+            "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_!@#%";
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     private final Screen parent;
     private EditBox oldPassBox;
     private EditBox newPassBox;
@@ -21,7 +26,7 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
     private int statusColor = 0xFF55FF55;
 
     public CobbleAuthPassphraseManageScreen(Screen parent) {
-        super(Component.literal(ClientKeystore.isEncryptedOnDisk()
+        super(Component.literal(ClientKeystore.isEncryptedOnDisk() && !ClientKeystore.isOsKeyringBacked()
                 ? "Change Keystore Passphrase"
                 : "Optional Passphrase Lock"));
         this.parent = parent;
@@ -29,21 +34,26 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
 
     @Override
     protected void init() {
-        boolean encrypted = ClientKeystore.isEncryptedOnDisk();
-        int boxWidth = Math.min(240, this.width - 32);
+        boolean encryptedWithUserPass =
+                ClientKeystore.isEncryptedOnDisk() && !ClientKeystore.isOsKeyringBacked();
+        int boxWidth = Math.min(250, this.width - 32);
         int centerX = this.width / 2;
-        int formHeight = encrypted ? 114 : 90;
+        int formHeight = encryptedWithUserPass ? 114 : 90;
         int startY = Math.max(36, (this.height - formHeight) / 2);
 
         this.oldPassBox = null;
         int y = startY;
-        if (encrypted) {
+        if (encryptedWithUserPass) {
             this.oldPassBox = maskedBox(centerX - boxWidth / 2, y, boxWidth, "Current passphrase");
             this.addRenderableWidget(this.oldPassBox);
             y += 24;
         }
-        this.newPassBox = maskedBox(centerX - boxWidth / 2, y, boxWidth, "New passphrase");
+        int randW = 72;
+        this.newPassBox = maskedBox(centerX - boxWidth / 2, y, boxWidth - randW - 4, "New passphrase");
         this.addRenderableWidget(this.newPassBox);
+        this.addRenderableWidget(Button.builder(Component.literal("Randomize"), b -> handleRandomize())
+                .bounds(centerX - boxWidth / 2 + (boxWidth - randW), y, randW, 18)
+                .build());
         y += 24;
 
         this.confirmPassBox = maskedBox(centerX - boxWidth / 2, y, boxWidth, "Confirm new passphrase");
@@ -51,7 +61,7 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
         y += 28;
 
         int half = (boxWidth - 8) / 2;
-        String action = encrypted ? "Update" : "Encrypt Key";
+        String action = encryptedWithUserPass ? "Update" : "Encrypt Key";
         this.addRenderableWidget(Button.builder(Component.literal(action), b -> handleSave())
                 .bounds(centerX - boxWidth / 2, y, half, 20)
                 .build());
@@ -69,6 +79,25 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
         return box;
     }
 
+    private void handleRandomize() {
+        StringBuilder sb = new StringBuilder(24);
+        for (int i = 0; i < 24; i++) {
+            sb.append(PASSPHRASE_ALPHABET.charAt(RANDOM.nextInt(PASSPHRASE_ALPHABET.length())));
+        }
+        String generated = sb.toString();
+        if (this.newPassBox != null) {
+            this.newPassBox.setValue(generated);
+        }
+        if (this.confirmPassBox != null) {
+            this.confirmPassBox.setValue(generated);
+        }
+        if (this.minecraft != null) {
+            this.minecraft.keyboardHandler.setClipboard(generated);
+        }
+        this.statusText = Component.literal("Generated random passphrase and copied to clipboard!");
+        this.statusColor = 0xFF55FF55;
+    }
+
     private void handleSave() {
         String next = this.newPassBox == null ? "" : this.newPassBox.getValue();
         String confirm = this.confirmPassBox == null ? "" : this.confirmPassBox.getValue();
@@ -83,7 +112,7 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
             return;
         }
         try {
-            if (ClientKeystore.isEncryptedOnDisk()) {
+            if (ClientKeystore.isEncryptedOnDisk() && !ClientKeystore.isOsKeyringBacked()) {
                 char[] oldChars = this.oldPassBox == null ? new char[0] : this.oldPassBox.getValue().toCharArray();
                 ClientKeystore.changePassphrase(oldChars, next.toCharArray());
             } else {
@@ -105,8 +134,9 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         int centerX = this.width / 2;
-        boolean encrypted = ClientKeystore.isEncryptedOnDisk();
-        int formHeight = encrypted ? 114 : 90;
+        boolean encryptedWithUserPass =
+                ClientKeystore.isEncryptedOnDisk() && !ClientKeystore.isOsKeyringBacked();
+        int formHeight = encryptedWithUserPass ? 114 : 90;
         int startY = Math.max(36, (this.height - formHeight) / 2);
 
         graphics.centeredText(this.font, this.title, centerX, startY - 28, 0xFFFFFFFF);
