@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -21,6 +22,22 @@ import java.util.UUID;
 public final class Accounts {
     public enum Mode { PREMIUM, KEY }
 
+    public static final class DeviceInfo {
+        public final String publicKey;
+        public final String fingerprint;
+        public String label;
+        public String lastIp;
+        public long lastSeenEpochMillis;
+        public long enrolledEpochMillis;
+
+        private DeviceInfo(String publicKey, String fingerprint) {
+            this.publicKey = publicKey;
+            this.fingerprint = fingerprint;
+            this.label = "";
+            this.lastIp = "";
+        }
+    }
+
     public static final class Account {
         public final String internalId;
         public String name;
@@ -28,6 +45,8 @@ public final class Accounts {
         public String profileUuid;
         public final Set<String> publicKeys = new LinkedHashSet<>();
         public final List<String> aliases = new ArrayList<>();
+        public final Map<String, DeviceInfo> deviceMetadata = new LinkedHashMap<>();
+        public boolean allowNextDeviceEnroll;
 
         private Account(String internalId, String name, Mode mode, String profileUuid) {
             this.internalId = internalId;
@@ -68,6 +87,18 @@ public final class Accounts {
             String aliases = properties.getProperty(prefix + "aliases", "");
             Collections.addAll(account.aliases, aliases.split(","));
             account.aliases.remove("");
+            account.allowNextDeviceEnroll = Boolean.parseBoolean(
+                    properties.getProperty(prefix + "allowEnroll", "false"));
+            for (String encodedKey : account.publicKeys) {
+                String fp = fingerprintOf(encodedKey);
+                String devPrefix = prefix + "dev." + fp + ".";
+                DeviceInfo info = new DeviceInfo(encodedKey, fp);
+                info.label = properties.getProperty(devPrefix + "label", "");
+                info.lastIp = properties.getProperty(devPrefix + "lastIp", "");
+                info.lastSeenEpochMillis = parseLong(properties.getProperty(devPrefix + "lastSeen", "0"));
+                info.enrolledEpochMillis = parseLong(properties.getProperty(devPrefix + "enrolledAt", "0"));
+                account.deviceMetadata.put(encodedKey, info);
+            }
             store.byId.put(id, account);
         }
         return store;
@@ -83,6 +114,28 @@ public final class Accounts {
             properties.setProperty(prefix + "profileUuid", account.profileUuid);
             properties.setProperty(prefix + "keys", String.join(",", account.publicKeys));
             properties.setProperty(prefix + "aliases", String.join(",", account.aliases));
+            if (account.allowNextDeviceEnroll) {
+                properties.setProperty(prefix + "allowEnroll", "true");
+            }
+            for (String encodedKey : account.publicKeys) {
+                DeviceInfo info = account.deviceMetadata.get(encodedKey);
+                if (info == null) {
+                    continue;
+                }
+                String devPrefix = prefix + "dev." + info.fingerprint + ".";
+                if (info.label != null && !info.label.isEmpty()) {
+                    properties.setProperty(devPrefix + "label", info.label);
+                }
+                if (info.lastIp != null && !info.lastIp.isEmpty()) {
+                    properties.setProperty(devPrefix + "lastIp", info.lastIp);
+                }
+                if (info.lastSeenEpochMillis > 0) {
+                    properties.setProperty(devPrefix + "lastSeen", Long.toString(info.lastSeenEpochMillis));
+                }
+                if (info.enrolledEpochMillis > 0) {
+                    properties.setProperty(devPrefix + "enrolledAt", Long.toString(info.enrolledEpochMillis));
+                }
+            }
         }
         try (OutputStream out = Files.newOutputStream(file)) {
             properties.store(out, "Endoauth accounts - public keys only");
@@ -136,17 +189,79 @@ public final class Accounts {
 
     public synchronized void addKey(Account account, String encodedKey) throws IOException {
         account.publicKeys.add(encodedKey);
+        DeviceInfo info = account.deviceMetadata.computeIfAbsent(
+                encodedKey, k -> new DeviceInfo(k, fingerprintOf(k)));
+        if (info.enrolledEpochMillis <= 0) {
+            info.enrolledEpochMillis = System.currentTimeMillis();
+        }
         save();
     }
 
     public synchronized void revokeKey(Account account, String encodedKey) throws IOException {
         account.publicKeys.remove(encodedKey);
+        account.deviceMetadata.remove(encodedKey);
         save();
     }
 
     public synchronized void clearKeys(Account account) throws IOException {
         account.publicKeys.clear();
+        account.deviceMetadata.clear();
+        account.allowNextDeviceEnroll = false;
         save();
+    }
+
+    public synchronized void revokeAllKeys(Account account) throws IOException {
+        account.publicKeys.clear();
+        account.deviceMetadata.clear();
+        account.allowNextDeviceEnroll = false;
+        save();
+    }
+
+    public synchronized void recordKeyLogin(Account account, String encodedKey, String ip, long epochMillis)
+            throws IOException {
+        if (!account.publicKeys.contains(encodedKey)) {
+            return;
+        }
+        DeviceInfo info = account.deviceMetadata.computeIfAbsent(
+                encodedKey, k -> new DeviceInfo(k, fingerprintOf(k)));
+        info.lastIp = ip == null ? "" : ip;
+        info.lastSeenEpochMillis = epochMillis;
+        if (info.enrolledEpochMillis <= 0) {
+            info.enrolledEpochMillis = epochMillis;
+        }
+        save();
+    }
+
+    public synchronized void setKeyLabel(Account account, String encodedKey, String label) throws IOException {
+        if (!account.publicKeys.contains(encodedKey)) {
+            return;
+        }
+        DeviceInfo info = account.deviceMetadata.computeIfAbsent(
+                encodedKey, k -> new DeviceInfo(k, fingerprintOf(k)));
+        info.label = sanitizeLabel(label);
+        save();
+    }
+
+    public synchronized void setAllowNextDeviceEnroll(Account account, boolean allowed) throws IOException {
+        account.allowNextDeviceEnroll = allowed;
+        save();
+    }
+
+    public synchronized Optional<DeviceInfo> deviceInfo(Account account, String encodedKey) {
+        if (account == null || encodedKey == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(account.deviceMetadata.get(encodedKey));
+    }
+
+    public synchronized List<DeviceInfo> devices(Account account) {
+        List<DeviceInfo> out = new ArrayList<>(account.publicKeys.size());
+        for (String encodedKey : account.publicKeys) {
+            DeviceInfo info = account.deviceMetadata.computeIfAbsent(
+                    encodedKey, k -> new DeviceInfo(k, fingerprintOf(k)));
+            out.add(info);
+        }
+        return out;
     }
 
     public synchronized boolean delete(Account account) throws IOException {
@@ -177,5 +292,32 @@ public final class Accounts {
         }
         account.name = newName;
         save();
+    }
+
+    private static String fingerprintOf(String encodedKey) {
+        try {
+            return Crypto.fingerprint(Crypto.decodePublicKey(encodedKey));
+        } catch (GeneralSecurityException | IllegalArgumentException e) {
+            return "invalid";
+        }
+    }
+
+    private static long parseLong(String raw) {
+        try {
+            return Long.parseLong(raw);
+        } catch (NumberFormatException ignored) {
+            return 0L;
+        }
+    }
+
+    private static String sanitizeLabel(String label) {
+        if (label == null) {
+            return "";
+        }
+        return label.replace(',', ' ')
+                .replace('\t', ' ')
+                .replace('\r', ' ')
+                .replace('\n', ' ')
+                .trim();
     }
 }

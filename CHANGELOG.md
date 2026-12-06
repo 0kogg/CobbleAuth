@@ -7,11 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Out-of-band server pinning:** Added `/endoauth fingerprint [host]` (`endoauth://pin?host=...&fp=...` and `<host>#endoauth=<fp>`), `InvitePin` parsing/formatting, client pre-pinning from multiplayer server addresses (`ServerAddressMixin` / `ConnectScreenMixin`), and `EndoauthPinMismatchScreen` for explicit confirmation after `server.key` rotation (preserving TOFU as fallback).
+- **In-game client keystore UX:** Deferred encrypted `client.key` unlocking to the first multiplayer join (`JoinMultiplayerScreenMixin`, `EndoauthPassphraseScreen`) and added `EndoauthKeystoreScreen` to encrypt a plaintext key or change passphrases.
+- **Backup & import:** Added owner-only `/endoauth export [include-key]` (`BackupExport` writing timestamped `config/exports/endoauth-backup-*.zip` + `MANIFEST.txt`) and `/endoauth import whitelist` / `/endoauth import usernames <filename>` (`AccountImporter` supporting CSV/TSV/JSON/plain lists while ignoring password hashes).
+- **Device/session administration & self-service:** Tracked per-device `label`, `lastIp`, `lastSeen`, and `enrolledAt` in `Accounts`; added `max_devices_per_account`, `/endoauth devices <name> label <index> <label>`, `/endoauth devices <name> allow-enroll`, `/endoauth revoke-all <name>`, and non-op `/endoauth mydevices [label|revoke <index> [confirm]]`.
+- **First-join claim protections & redaction:** Added `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, `redact_kick_reasons`, `server_host`, and online operator chat + log alerts on new device enrollment.
+- **Operator UX & telemetry:** Added `/endoauth info <target>`, `/endoauth deny <target>`, `/endoauth reload`, clickable `[Approve]`/`[Deny]`/`[Revoke]` links in `pending`/`devices`, `/endoauth stats`, and `/endoauth audit [count] [filter]` with tab/newline log sanitization.
+
 ### Changed
 
 - **NeoForge login-phase parity:** Replaced NeoForge's configuration-phase payload/task handshake with login-phase custom query mixins (`ClientboundCustomQueryPacketMixin`, `ServerboundCustomQueryAnswerPacketMixin`, `ServerLoginQueryMixin`, `ClientLoginQueryMixin`, `LoginPayloads`), applying stable profile UUIDs and vanilla whitelist sync before `PlayerList.canPlayerLogin` (resolving the `white-list=true` renamed-key caveat).
 - **Hardened login disconnect & premium guards:** Added an `endoauth$disconnected` guard at `verifyLoginAndFinishConnectionSetup` head in `PremiumLoginMixin` and connection/UUID-premium checks in Fabric `ServerHandshake`.
-- **Deduplicated `ClientKeystore`:** Consolidated Fabric and NeoForge client key/pin management into `dev.endoauth.common.ClientKeystore` with unit tests (`ClientKeystoreTest`, bringing the suite to 20 tests per loader).
+- **Deduplicated `ClientKeystore`:** Consolidated Fabric and NeoForge client key/pin management into `dev.endoauth.common.ClientKeystore` with unit tests (`ClientKeystoreTest`), expanding the suite to 30 tests per loader (60 total).
 - **NeoForge metadata & build cleanup:** Updated `neoforge.mods.toml` (`logoFile`, `endoauth.neoforge.mixins.json`) and replaced deprecated `project.findProperty` calls in `build.neoforge.gradle.kts` with `providers.gradleProperty`.
 
 ## [0.1.0] - 2026-12-06

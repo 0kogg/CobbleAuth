@@ -129,37 +129,45 @@ with a local mock Mojang discovery/hasJoined server.)*
 
 Goal: make the automatic default safe for busy server owners.
 
-- [ ] **Out-of-band server pinning.** Add `/endoauth fingerprint` and an invite string
+- [x] **Out-of-band server pinning.** Add `/endoauth fingerprint` and an invite string
       (`endoauth://pin?host=...&fp=...` or `<host>#endoauth=<fp>`). Client should accept a
       pre-pinned fingerprint before first connect and offer an explicit re-pin flow after
-      operator-announced `server.key` rotation. Keep TOFU only as fallback.
-- [ ] **Encrypted client key UX.** Today `ENDOAUTH_KEYSTORE_PASSPHRASE` is env-only and a
+      operator-announced `server.key` rotation. Keep TOFU only as fallback. *(Client GUI
+      mismatch/re-pin & address pre-pin screens are compile/unit-verified; server invite
+      generation and pinning logic verified in runtime matrix + unit tests.)*
+- [x] **Encrypted client key UX.** Today `ENDOAUTH_KEYSTORE_PASSPHRASE` is env-only and a
       missing passphrase on an encrypted keystore crashes launch. Defer decryption to first
       multiplayer join, prompt in-game, and add “encrypt existing key / change passphrase”.
-      OS keyring is optional later.
-- [ ] **Backup/export.** Add owner-only `/endoauth export` producing a timestamped snapshot of
+      OS keyring is optional later. *(Deferred unlock, in-game passphrase prompt, and keystore
+      encryption/re-key screen implemented and compile/unit-verified.)*
+- [x] **Backup/export.** Add owner-only `/endoauth export` producing a timestamped snapshot of
       config/accounts/pending/audit (and optionally `server.key` behind an explicit flag/warning).
       Document restore steps.
-- [ ] **Import/migration.** Importers for vanilla `whitelist.json` and common password-auth
+- [x] **Import/migration.** Importers for vanilla `whitelist.json` and common password-auth
       exports (AuthMe/EasyAuth-style username lists) that create pending/manual accounts without
       importing passwords. Never import password hashes as login secrets.
-- [ ] **Device/session administration.** List last-seen IP/time per device, revoke-all,
+- [x] **Device/session administration.** List last-seen IP/time per device, revoke-all,
       rename-device labels, max devices per account, and “revoke all + require re-enroll” break-glass.
-- [ ] **First-join claim protections.** With auto-enroll on, add optional controls:
+- [x] **First-join claim protections.** With auto-enroll on, add optional controls:
       reserved-name list, premium-name reservation after a verified probe, join-rate limits per IP,
-      and alerts on first enrollment from a new country/ASN (opt-in, privacy-documented).
-- [ ] **Operator UX.** Clickable approve/deny/revoke actions in `pending`/`devices` output,
+      and alerts on first enrollment from a new country/ASN (opt-in, privacy-documented). *(Implemented
+      `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, and operator
+      log/chat alerts on new enrollments; country/ASN anomaly alerts remain paired with Phase 5's
+      opt-in GeoIP module.)*
+- [x] **Operator UX.** Clickable approve/deny/revoke actions in `pending`/`devices` output,
       `/endoauth info <name|uuid>`, `/endoauth deny <name|uuid>` for pending entries, and
       `/endoauth reload` for `endoauth.properties` without restart (audited).
-- [ ] **Self-service devices.** Non-op `/endoauth mydevices` list/revoke for the caller's own
+- [x] **Self-service devices.** Non-op `/endoauth mydevices` list/revoke for the caller's own
       enrolled keys, with the active session's key protected by an explicit confirmation.
-- [ ] **Stats/audit querying.** In-memory counters (`auth_success`, failures by reason, probes,
+- [x] **Stats/audit querying.** In-memory counters (`auth_success`, failures by reason, probes,
       fallbacks, rate-limited, enrollments) via `/endoauth stats`, plus `/endoauth audit` tail/query.
       Optional `redact_kick_reasons=true` collapses pre-auth client kicks to a generic message
       while keeping exact codes in server logs/audit.
 
 Acceptance: an operator can rotate a server key, back up/restore, revoke a stolen laptop,
-and onboard a returning player without hand-editing properties files.
+and onboard a returning player without hand-editing properties files. *(Server login/command flows
+runtime-verified on standalone NeoForge 26.3.0.101 and Fabric 26.3 via `EndoauthMatrixHarness`; client
+GUI screens compile-verified across both loaders and core keystore/invite flows unit-tested.)*
 
 ## Phase 3 — Compatibility scanner strictness (v0.2.x)
 

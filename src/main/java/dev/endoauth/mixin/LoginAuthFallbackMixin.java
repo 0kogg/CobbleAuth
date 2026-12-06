@@ -51,6 +51,7 @@ public abstract class LoginAuthFallbackMixin {
         }
 
         Endoauth.limiter().recordFailure(remoteIp(accessor));
+        Endoauth.stats().recordKeyFallback();
         Endoauth.LOGGER.log(System.Logger.Level.DEBUG,
                 "Premium probe failed for " + requested + "; falling back to key challenge");
         accessor.invokeStartClientVerification(UUIDUtil.createOfflineProfile(requested));

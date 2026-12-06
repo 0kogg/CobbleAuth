@@ -45,22 +45,33 @@ premium_probe_delay_ms=900
 
 ## Upgrade notes & backup files
 
-`v0.1.0` is the initial public release; no data migration is required.
+`v0.1.0` is the initial public release; no data migration is required (and `v0.2.x` remains
+compatible with existing `v0.1.0` `accounts.properties`, `endoauth.properties`, and
+`servers.properties` files).
 
-Back up these files before upgrading, migrating servers, or editing configs:
+Back up these files before upgrading, migrating servers, or editing configs, or run
+`/endoauth export` (owner-only) to create a timestamped archive under `config/exports/`:
 
 - **Server (`config/`):**
-  - `server.key` *(secret — rotating or deleting this breaks client TOFU server pins)*
+  - `server.key` *(secret — omitted from `/endoauth export` by default; pass `/endoauth export include-key` to include it, and store that archive securely; rotating or deleting `server.key` breaks existing client server pins until clients re-pin)*
   - `accounts.properties`
   - `pending.properties`
   - `endoauth.properties`
   - `audit.log`
 - **Client (`config/`):**
-  - `client.key` *(secret — per-device private key; encrypted when `ENDOAUTH_KEYSTORE_PASSPHRASE` is set)*
+  - `client.key` *(secret — per-device private key; PBKDF2 + AES-GCM encrypted when protected via in-game passphrase or `ENDOAUTH_KEYSTORE_PASSPHRASE`)*
   - `client.pub`
   - `servers.properties`
 
 Never commit or share `server.key` or `client.key`.
+
+### Restore steps
+
+1. Stop the Minecraft server cleanly before modifying files under `config/`.
+2. Locate the snapshot archive under `config/exports/endoauth-backup-<timestamp>.zip` (inspect `MANIFEST.txt` inside the archive to verify what was exported).
+3. Extract `endoauth.properties`, `accounts.properties`, `pending.properties`, and `audit.log` back into the server's `config/` directory.
+4. If migrating host hardware and preserving existing client pins, restore `server.key` from an archive created with `/endoauth export include-key` (or from your secure backup). If generating a new `server.key`, share the new `/endoauth fingerprint [host]` invite so clients can explicitly re-pin.
+5. Start the server (or run `/endoauth reload` if only `endoauth.properties` was updated while running) and verify `/endoauth list`, `/endoauth pending`, and `/endoauth fingerprint`.
 
 ## Verifying jar checksums
 

@@ -1,6 +1,5 @@
 package dev.endoauth.common;
 
-import java.util.Locale;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -12,12 +11,11 @@ public final class Messages {
     }
 
     public static Component kick(String reasonCode) {
-        String reason = reasonCode == null ? "unknown" : reasonCode.toLowerCase(Locale.ROOT);
         MutableComponent message = Component.empty()
                 .append(header())
                 .append("\n\n");
 
-        String[] lines = textFor(reason).split("\n", -1);
+        String[] lines = Verifier.kickText(reasonCode).split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
             if (i > 0) {
                 message.append("\n");
@@ -26,6 +24,13 @@ public final class Messages {
                     .withStyle(i == 0 ? ChatFormatting.RED : ChatFormatting.GRAY));
         }
         return message;
+    }
+
+    public static Component preAuthMessage(String reasonCode, String detailedText) {
+        if (Endoauth.redactKickReasons()) {
+            return kick(reasonCode);
+        }
+        return Component.literal(detailedText);
     }
 
     private static Component header() {
@@ -47,33 +52,5 @@ public final class Messages {
                     .setStyle(Style.EMPTY.withColor(rgb).withBold(true)));
         }
         return component;
-    }
-
-    private static String textFor(String reason) {
-        return switch (reason) {
-            case "not_whitelisted" -> "Not whitelisted\n"
-                    + "This name is not on the server whitelist yet.\n"
-                    + "Ask an operator to add you, then rejoin.";
-            case "unknown_key" -> "Key not registered\n"
-                    + "This device is not enrolled yet.\n"
-                    + "Ask an operator to authorize you, then rejoin to enroll this device.";
-            case "requires_mod" -> "Endoauth mod required\n"
-                    + "This server uses key authentication.\n"
-                    + "Install Endoauth on the client, then rejoin.";
-            case "rate_limited" -> "Too many attempts\n"
-                    + "Wait a moment, then try again.";
-            case "name_taken" -> "Name already claimed\n"
-                    + "That name belongs to another account.";
-            case "invalid_mode" -> "Wrong authentication mode\n"
-                    + "Ask an operator to check this account.";
-            case "premium_pending" -> "Premium approval pending\n"
-                    + "Your premium identity was verified.\n"
-                    + "An operator still needs to approve you.";
-            case "replay", "challenge_mismatch", "bad_signature", "invalid_key", "malformed_proof" ->
-                "Authentication failed\nPlease rejoin and try again.";
-            case "internal_error" -> "Authentication failed\n"
-                    + "The server hit an internal error. Please try again later.";
-            default -> "Authentication failed\nPlease rejoin and try again. (" + reason + ")";
-        };
     }
 }

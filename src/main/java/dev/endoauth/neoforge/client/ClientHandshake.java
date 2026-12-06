@@ -1,17 +1,23 @@
 package dev.endoauth.neoforge.client;
 
 //? if neoforge {
-/*import dev.endoauth.common.ClientKeystore;
+/*import dev.endoauth.client.EndoauthPinMismatchScreen;
+import dev.endoauth.common.ClientKeystore;
 import dev.endoauth.common.Crypto;
 import dev.endoauth.common.Endoauth;
+import dev.endoauth.common.InvitePin;
 import dev.endoauth.neoforge.LoginPayloads;
 import io.netty.buffer.Unpooled;
-import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.security.GeneralSecurityException;
 import java.security.PublicKey;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -105,18 +111,44 @@ public final class ClientHandshake {
         }
 
         String fingerprint = Crypto.fingerprint(serverKey);
-        String pinKey = resolvePinKey(minecraft, connection, serverData, serverId);
-        if (!ClientKeystore.checkPin(pinKey, fingerprint)) {
+        ServerData effectiveData = serverData != null ? serverData : (minecraft != null ? minecraft.getCurrentServer() : null);
+        SocketAddress remoteAddr = connection == null ? null : connection.getRemoteAddress();
+        String pinKey = InvitePin.normalizePinKey(
+                effectiveData != null ? effectiveData.ip : null, remoteAddr, serverId);
+        String legacyKey = InvitePin.legacyHostKey(remoteAddr);
+
+        if (!ClientKeystore.checkPin(pinKey, legacyKey, fingerprint)) {
             Endoauth.LOGGER.log(System.Logger.Level.ERROR,
                     "Aborting login: server fingerprint mismatch for " + pinKey);
+            String expected = ClientKeystore.getPin(pinKey, legacyKey);
             connection.disconnect(Component.literal("[Endoauth] Server fingerprint mismatch for " + pinKey));
+            if (minecraft != null) {
+                Screen fallbackParent = new JoinMultiplayerScreen(new TitleScreen());
+                Runnable reconnect = effectiveData == null
+                        ? null
+                        : () -> ConnectScreen.startConnecting(
+                                fallbackParent,
+                                minecraft,
+                                ServerAddress.parseString(effectiveData.ip),
+                                effectiveData,
+                                false,
+                                null);
+                minecraft.gui.setScreen(new EndoauthPinMismatchScreen(
+                        fallbackParent, pinKey, expected, fingerprint, reconnect));
+            }
             return;
         }
 
-        byte[] expected = Crypto.challengeTranscript(serverId, fingerprint, nonce, timestamp);
-        if (!Crypto.verify(serverKey, expected, serverSignature)) {
+        byte[] expectedSig = Crypto.challengeTranscript(serverId, fingerprint, nonce, timestamp);
+        if (!Crypto.verify(serverKey, expectedSig, serverSignature)) {
             Endoauth.LOGGER.log(System.Logger.Level.WARNING, "Server failed to prove its identity");
             connection.disconnect(Component.literal("[Endoauth] Server failed to prove its identity"));
+            return;
+        }
+
+        if (ClientKeystore.isLocked() || ClientKeystore.privateKey() == null) {
+            Endoauth.LOGGER.log(System.Logger.Level.WARNING, "Client keystore is locked");
+            connection.disconnect(Component.literal("[Endoauth] Client keystore is locked; unlock before connecting"));
             return;
         }
 
@@ -147,25 +179,6 @@ public final class ClientHandshake {
 
         connection.send(new ServerboundCustomQueryAnswerPacket(
                 transactionId, new LoginPayloads.RawQueryAnswerPayload(proofBytes)));
-    }
-
-    private static String resolvePinKey(
-            Minecraft minecraft,
-            Connection connection,
-            ServerData serverData,
-            String serverId) {
-        if (serverData != null && serverData.ip != null && !serverData.ip.isEmpty()) {
-            return serverData.ip;
-        }
-        var currentServer = minecraft != null ? minecraft.getCurrentServer() : null;
-        if (currentServer != null && currentServer.ip != null && !currentServer.ip.isEmpty()) {
-            return currentServer.ip;
-        }
-        SocketAddress remoteAddress = connection == null ? null : connection.getRemoteAddress();
-        if (remoteAddress instanceof InetSocketAddress inet) {
-            return inet.getAddress() != null ? inet.getAddress().getHostAddress() : inet.getHostString();
-        }
-        return serverId;
     }
 }
 *///?}

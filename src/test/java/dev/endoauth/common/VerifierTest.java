@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,6 +50,7 @@ class VerifierTest {
         KeyPair pair = enroll(account);
         Verifier.Result result = verify("203.0.113.1", "Alice", pair, nonce());
         assertTrue(result.accepted(), result.reason());
+        assertFalse(result.newlyEnrolled());
         assertEquals(account.internalId, result.account().internalId);
     }
 
@@ -68,6 +71,7 @@ class VerifierTest {
         KeyPair firstDevice = Crypto.generateKeyPair();
         Verifier.Result result = verify("203.0.113.3", "Alice", firstDevice, nonce());
         assertTrue(result.accepted(), result.reason());
+        assertTrue(result.newlyEnrolled());
         assertEquals(1, Endoauth.accounts().keys(alice).size());
     }
 
@@ -76,6 +80,7 @@ class VerifierTest {
         KeyPair stranger = Crypto.generateKeyPair();
         Verifier.Result result = verify("203.0.113.3", "Nobody", stranger, nonce());
         assertTrue(result.accepted(), result.reason());
+        assertTrue(result.newlyEnrolled());
         assertTrue(Endoauth.accounts().byCurrentName("Nobody").isPresent());
     }
 
@@ -126,5 +131,67 @@ class VerifierTest {
         assertEquals(account.internalId, result.account().internalId);
         assertEquals("NewName", result.account().name);
         assertTrue(Endoauth.accounts().byName("NewName").isPresent());
+    }
+
+    @Test
+    void enforcesMaxDevicesAndOneShotAllowEnrollAndPersistsDeviceMetadata() throws Exception {
+        Files.writeString(config.resolve("endoauth.properties"),
+                "auto_enroll=true\nmax_devices_per_account=2\n");
+        Endoauth.reloadConfig();
+
+        Accounts.Account alice = account("Alice");
+        KeyPair key1 = enroll(alice);
+        Verifier.Result first = verify("203.0.113.10", "Alice", key1, nonce());
+        assertTrue(first.accepted());
+        Endoauth.accounts().setKeyLabel(alice, Crypto.encode(key1.getPublic()), "work,laptop");
+
+        KeyPair key2 = Crypto.generateKeyPair();
+        assertEquals("unknown_key", verify("203.0.113.11", "Alice", key2, nonce()).reason());
+
+        Endoauth.accounts().setAllowNextDeviceEnroll(alice, true);
+        Verifier.Result second = verify("203.0.113.12", "Alice", key2, nonce());
+        assertTrue(second.accepted(), second.reason());
+        assertTrue(second.newlyEnrolled());
+        assertFalse(alice.allowNextDeviceEnroll);
+
+        KeyPair key3 = Crypto.generateKeyPair();
+        Endoauth.accounts().setAllowNextDeviceEnroll(alice, true);
+        assertEquals("max_devices_reached", verify("203.0.113.13", "Alice", key3, nonce()).reason());
+
+        Accounts reloaded = Accounts.load(config);
+        Accounts.Account loadedAlice = reloaded.byCurrentName("Alice").orElseThrow();
+        List<Accounts.DeviceInfo> devs = reloaded.devices(loadedAlice);
+        assertEquals(2, devs.size());
+        assertEquals("work laptop", devs.get(0).label);
+        assertEquals("203.0.113.10", devs.get(0).lastIp);
+        assertTrue(devs.get(0).lastSeenEpochMillis > 0);
+        assertEquals("203.0.113.12", devs.get(1).lastIp);
+
+        reloaded.revokeAllKeys(loadedAlice);
+        assertTrue(loadedAlice.publicKeys.isEmpty());
+        assertTrue(loadedAlice.deviceMetadata.isEmpty());
+    }
+
+    @Test
+    void enforcesClaimProtectionsAndKickReasonRedaction() throws Exception {
+        Files.writeString(config.resolve("endoauth.properties"),
+                "auto_enroll=true\nreserved_names=Admin,Moderator\nreserve_probed_premium_names=true\n"
+                        + "max_enrollments_per_ip_per_hour=1\nredact_kick_reasons=true\n");
+        Endoauth.reloadConfig();
+
+        KeyPair key = Crypto.generateKeyPair();
+        assertEquals("name_reserved", verify("203.0.113.20", "admin", key, nonce()).reason());
+
+        Endoauth.reserveProbedPremiumName("Notch");
+        assertEquals("premium_reserved", verify("203.0.113.20", "Notch", key, nonce()).reason());
+
+        assertTrue(verify("203.0.113.21", "PlayerOne", key, nonce()).accepted());
+        KeyPair secondKey = Crypto.generateKeyPair();
+        assertEquals("rate_limited", verify("203.0.113.21", "PlayerTwo", secondKey, nonce()).reason());
+
+        assertTrue(Endoauth.redactKickReasons());
+        String redacted = Verifier.kickText("not_whitelisted");
+        assertTrue(redacted.contains("Contact a server operator"));
+        assertFalse(redacted.contains("Not whitelisted"));
     }
 }

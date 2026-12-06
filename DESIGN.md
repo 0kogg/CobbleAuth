@@ -60,9 +60,9 @@ When gated, automated enrollment still needs an eligibility policy (single-use i
 
 ## Cracked path: credentials and handshake
 
-- Each **device** generates an Ed25519 keypair. Private key stays in a local keystore (`client.key`, encrypted with PBKDF2-HMAC-SHA256 + AES-GCM when `ENDOAUTH_KEYSTORE_PASSPHRASE` is set, with a plaintext fallback and warning otherwise), never transmitted.
-- Server stores only **public keys**, bound to an internal ID. Multiple public keys per account = multiple devices.
-- Server also holds a long-term Ed25519 identity key (`server.key`). In v1, clients use TOFU pinning per server address (`servers.properties`) with hard-fail on key change; shipping the server fingerprint out-of-band in enrollment/invite links is deferred.
+- Each **device** generates an Ed25519 keypair. Private key stays in a local keystore (`client.key`, encrypted with PBKDF2-HMAC-SHA256 + AES-GCM when `ENDOAUTH_KEYSTORE_PASSPHRASE` or an interactive passphrase is set, with deferred decryption to first multiplayer join, an in-game passphrase unlock screen, and an in-game keystore screen to encrypt an existing key or change its passphrase), never transmitted.
+- Server stores only **public keys**, bound to an internal ID along with per-device metadata (`label`, `lastIp`, `lastSeen`, `enrolledAt`). Multiple public keys per account = multiple devices.
+- Server also holds a long-term Ed25519 identity key (`server.key`). Operators can distribute out-of-band server pins via `/endoauth fingerprint [host]` (`endoauth://pin?host=...&fp=...` and `<host>#endoauth=<fp>`); clients accept pre-pinned `<host>#endoauth=<fp>` server addresses before connecting, display an explicit mismatch/re-pin confirmation screen if `server.key` changes, and keep TOFU pinning per server address (`servers.properties`) as fallback for unpinned hosts.
 - Login:
   1. server sends a challenge: random nonce + server ID + server identity key + timestamp
   2. client verifies the server signature against its pinned fingerprint
@@ -75,13 +75,13 @@ When gated, automated enrollment still needs an eligibility policy (single-use i
 The enrollment boundary is the security root — treat it as the most sensitive code:
 
 - new device generates a keypair locally on first launch
-- with `auto_enroll=true` and `whitelist_gate=false` (the v1 defaults), the first key device for an unclaimed name enrolls automatically; when `whitelist_gate=true`, the name must already be on the vanilla whitelist (when `white-list=true`) or pre-authorized via `/endoauth authorize`
-- once an account has an enrolled key, additional unknown keys are rejected (`unknown_key`) until an operator clears keys (`/endoauth reset <name>`)
+- with `auto_enroll=true` and `whitelist_gate=false` (the v1 defaults), the first key device for an unclaimed name enrolls automatically (subject to `reserved_names`, `reserve_probed_premium_names`, and `max_enrollments_per_ip_per_hour`); when `whitelist_gate=true`, the name must already be on the vanilla whitelist (when `white-list=true`) or pre-authorized via `/endoauth authorize`
+- once an account has an enrolled key, additional unknown keys are rejected (`unknown_key`) unless the operator enables `/endoauth devices <name> allow-enroll` (respecting `max_devices_per_account`) or clears keys via `/endoauth revoke-all <name>` / `/endoauth reset <name>`
 - every add/revoke writes an audit entry
 
 ### Device management
 
-`/endoauth devices <name>` and `/endoauth revoke <name> <index>` — revoking one device does not affect the others. Private keys are never copied between machines.
+`/endoauth devices <name>` (including labels, `allow-enroll`, clickable `[Revoke]`), `/endoauth revoke <name> <index>`, `/endoauth revoke-all <name>`, `/endoauth info <target>`, and non-op `/endoauth mydevices [label|revoke <index> [confirm]]` — revoking one device does not affect the others. Private keys are never copied between machines.
 
 ## Premium path
 
@@ -147,12 +147,13 @@ Implemented direction:
 ## Storage
 
 - `config/` (explicit `.properties` / line-oriented text files instead of Java `ObjectInputStream` serialization):
-  - config: `endoauth.properties` (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`)
-  - accounts: `accounts.properties` (internal ID, mode, current name, aliases, profile UUID, public keys)
+  - config: `endoauth.properties` (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`, `max_devices_per_account`, `reserved_names`, `reserve_probed_premium_names`, `max_enrollments_per_ip_per_hour`, `redact_kick_reasons`, `server_host`)
+  - accounts: `accounts.properties` (internal ID, mode, current name, aliases, profile UUID, `allowNextDeviceEnroll`, public keys + per-device `label`, `lastIp`, `lastSeen`, `enrolledAt`)
   - pending premium approvals: `pending.properties` (verified Mojang UUID, name, IP, timestamp)
-  - audit log: `audit.log` (tab-separated timestamp, actor, action, target, detail)
+  - audit log: `audit.log` (tab-separated timestamp, actor, action, target, detail with tab/newline escaping)
+  - exports & imports: `exports/endoauth-backup-*.zip` (`/endoauth export [include-key]`) and `imports/<filename>` (`/endoauth import usernames <filename>`)
   - server identity keypair: `server.key` (generated on first run)
-  - client keystore & pins: `client.key` (encrypted with `ENDOAUTH_KEYSTORE_PASSPHRASE` when set), `client.pub`, `servers.properties`
+  - client keystore & pins: `client.key` (PBKDF2 + AES-GCM encrypted when protected via `ENDOAUTH_KEYSTORE_PASSPHRASE` or in-game passphrase UX), `client.pub`, `servers.properties`
   - replay nonces: in-memory `ReplayCache` with expiry (not persisted across restarts)
 
 ## Protocol

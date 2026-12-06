@@ -8,7 +8,10 @@
     "accessor.ServerLoginAccessor"
   ],
   "client": [
-    "client.ClientHandshakePacketListenerImplMixin"
+    "client.ClientHandshakePacketListenerImplMixin",
+    "client.ConnectScreenMixin",
+    "client.JoinMultiplayerScreenMixin",
+    "client.ServerAddressMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -5,6 +5,7 @@ package dev.endoauth.neoforge;
 import dev.endoauth.common.Accounts;
 import dev.endoauth.common.Crypto;
 import dev.endoauth.common.Endoauth;
+import dev.endoauth.common.EndoauthCommands;
 import dev.endoauth.common.Messages;
 import dev.endoauth.common.Verifier;
 import dev.endoauth.mixin.accessor.ServerLoginAccessor;
@@ -90,6 +91,8 @@ public final class ServerHandshake {
         String ip = remoteIp(connection.getRemoteAddress());
         if (!Endoauth.limiter().allow(ip)) {
             STATES.put(handler, new LoginState(Status.REJECTED, name, ip, "", 0L));
+            Endoauth.stats().recordRateLimited();
+            Endoauth.stats().recordFailure("rate_limited");
             handler.disconnect(kick("rate_limited"));
             return false;
         }
@@ -103,6 +106,7 @@ public final class ServerHandshake {
                     Crypto.challengeTranscript(Endoauth.SERVER_ID, Endoauth.serverFingerprint(), nonce, timestamp));
         } catch (GeneralSecurityException e) {
             Endoauth.LOGGER.log(System.Logger.Level.ERROR, "Failed to sign login challenge", e);
+            Endoauth.stats().recordFailure("internal_error");
             STATES.put(handler, new LoginState(Status.REJECTED, name, ip, nonce, timestamp));
             handler.disconnect(kick("internal_error"));
             return false;
@@ -150,6 +154,7 @@ public final class ServerHandshake {
         state.challengeTxId = -1;
 
         if (!(packet.payload() instanceof LoginPayloads.RawQueryAnswerPayload raw)) {
+            Endoauth.stats().recordFailure("requires_mod");
             state.status = Status.REJECTED;
             handler.disconnect(kick("requires_mod"));
             return true;
@@ -169,6 +174,7 @@ public final class ServerHandshake {
             version = buf.isReadable() ? buf.readUtf(64) : "0.0.0";
         } catch (RuntimeException e) {
             Endoauth.limiter().recordFailure(state.ip);
+            Endoauth.stats().recordFailure("malformed_proof");
             state.status = Status.REJECTED;
             handler.disconnect(kick("malformed_proof"));
             return true;
@@ -180,6 +186,7 @@ public final class ServerHandshake {
         var server = accessor.getServer();
         Connection connection = accessor.getConnection();
         if (server == null) {
+            Endoauth.stats().recordFailure("internal_error");
             state.status = Status.REJECTED;
             handler.disconnect(kick("internal_error"));
             return true;
@@ -191,6 +198,7 @@ public final class ServerHandshake {
             }
             if (!state.nonce.equals(proofNonce) || proofTimestamp != state.timestamp) {
                 Endoauth.limiter().recordFailure(state.ip);
+                Endoauth.stats().recordFailure("challenge_mismatch");
                 sendResult(connection, state, false, "challenge_mismatch");
                 state.status = Status.REJECTED;
                 handler.disconnect(kick("challenge_mismatch"));
@@ -208,8 +216,11 @@ public final class ServerHandshake {
                 state.status = Status.REJECTED;
                 handler.disconnect(kick(result.reason()));
             } else {
-                applyStableProfile(handler, result.account());
+                applyStableProfile(handler, result.account(), clientKey);
                 state.status = Status.COMPLETE;
+                if (result.newlyEnrolled()) {
+                    EndoauthCommands.notifyEnrollment(server, result.account(), clientKey, state.ip);
+                }
             }
             Endoauth.LOGGER.log(System.Logger.Level.INFO,
                     "Login " + (result.accepted() ? "approved" : "rejected") + " for " + state.name
@@ -220,7 +231,8 @@ public final class ServerHandshake {
 
     private static void applyStableProfile(
             ServerLoginPacketListenerImpl handler,
-            Accounts.Account account) {
+            Accounts.Account account,
+            String clientKey) {
         if (account == null || account.profileUuid == null || account.profileUuid.isEmpty()) {
             return;
         }
@@ -235,6 +247,7 @@ public final class ServerHandshake {
                     ? current
                     : new GameProfile(stable, account.name, current.properties());
             accessor.setAuthenticatedProfile(effective);
+            Endoauth.sessions().record(effective.id(), clientKey);
 
             var server = accessor.getServer();
             if (server != null) {
