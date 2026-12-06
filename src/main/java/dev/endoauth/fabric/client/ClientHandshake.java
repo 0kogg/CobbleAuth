@@ -1,6 +1,7 @@
 package dev.endoauth.fabric.client;
 
 //? if fabric {
+import dev.endoauth.common.ClientKeystore;
 import dev.endoauth.common.Crypto;
 import dev.endoauth.common.Endoauth;
 import dev.endoauth.fabric.ServerHandshake;

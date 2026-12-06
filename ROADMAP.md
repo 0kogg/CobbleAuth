@@ -99,27 +99,31 @@ values above, join once with a key client, and join once with a premium client.
 
 Goal: NeoForge should be a first-class loader, not just compiling.
 
-Known gap: NeoForge proves keys in the configuration phase, after vanilla
-`PlayerList.canPlayerLogin`. With `white-list=true`, a renamed key account can be blocked before
-the proof renames it. Fabric does not have this limitation because Fabric gates
-`verifyLoginAndFinishConnectionSetup` on login queries.
+Resolved strategy: moved NeoForge's custom query handshake from the configuration phase into the
+**login phase** via `ServerLoginQueryMixin`, `ClientLoginQueryMixin`, and the custom-query payload
+mixins (`LoginPayloads`), updating `authenticatedProfile` and syncing the vanilla whitelist before
+`PlayerList.canPlayerLogin` (matching Fabric).
 
 Tasks:
 
-- [ ] Runtime-test NeoForge premium probe end to end:
+- [x] Runtime-test NeoForge premium probe end to end:
       unseen premium → auto-bind/pending; known premium rename → join by UUID;
       premium name colliding with a key account → rejected.
-- [ ] Decide and implement one renamed-whitelist strategy for NeoForge:
-      either move the proof earlier (login-phase mixin/custom query) or update the
-      GameProfile + vanilla whitelist before play transition where possible.
-- [ ] Runtime-test NeoForge with `white-list=true` and `whitelist_gate=true`:
+- [x] Decide and implement one renamed-whitelist strategy for NeoForge:
+      moved the proof into the login phase (`ServerLoginQueryMixin` + `LoginPayloads`) and updated
+      `authenticatedProfile` + vanilla whitelist before `PlayerList.canPlayerLogin`.
+- [x] Runtime-test NeoForge with `white-list=true` and `whitelist_gate=true`:
       auto-enroll allowed/denied, premium auto-bind allowed/denied, pending approve flow.
-- [ ] Deduplicate remaining client keystore code between Fabric and NeoForge if low-risk
-      (command/message logic is already shared in `dev.endoauth.common`).
-- [ ] Replace NeoForge deprecated metadata warnings if any remain in logs.
+- [x] Deduplicate remaining client keystore code between Fabric and NeoForge if low-risk
+      (moved into `dev.endoauth.common.ClientKeystore` with `ClientKeystoreTest`).
+- [x] Replace NeoForge deprecated metadata warnings if any remain in logs
+      (updated `neoforge.mods.toml` `logoFile` and `build.neoforge.gradle.kts` `providers.gradleProperty`;
+      zero NeoForge metadata/build warnings observed).
 
 Acceptance: a matrix of Fabric/NeoForge × {key same name, key renamed, premium known,
 premium unseen, premium renamed, unknown/no-mod} passes with `white-list` on and off.
+*(Verified on standalone Fabric 26.3 and NeoForge 26.3.0.101 servers via `EndoauthMatrixHarness`
+with a local mock Mojang discovery/hasJoined server.)*
 
 ## Phase 2 — Operator UX and safety (v0.2.x)
 
@@ -271,11 +275,10 @@ Small, concrete tickets worth doing alongside the phases above:
 - **Floodgate shadow mode first.** Before enforcing Floodgate routing, ship detect-and-log-only
   mode: record detected Floodgate UUIDs/display names in compat/audit output, prove no Java
   client can spoof them, then flip enforcement on.
-- **NeoForge whitelist interim workaround.** Until login-phase proofs exist on NeoForge, document
-  the operator workaround in README (whitelist the new name first for renamed accounts) and add a
-  compat warning when `white-list=true` on NeoForge.
-- **Client keystore dedupe.** Finish merging the Fabric/NeoForge client keystore/pin code into
-  common where the loader surface is identical, keeping only truly loader-specific hooks separate.
+- **NeoForge whitelist interim workaround (superseded).** Resolved in Phase 1 by moving NeoForge
+  proofs into the login phase (`ServerLoginQueryMixin`) before `PlayerList.canPlayerLogin`.
+- **Client keystore dedupe (done in Phase 1).** Merged Fabric and NeoForge client keystore/pin code
+  into `dev.endoauth.common.ClientKeystore` with `ClientKeystoreTest`.
 
 ## Ideas parking lot (pick only with a user/problem attached)
 

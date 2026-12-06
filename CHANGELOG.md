@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **NeoForge login-phase parity:** Replaced NeoForge's configuration-phase payload/task handshake with login-phase custom query mixins (`ClientboundCustomQueryPacketMixin`, `ServerboundCustomQueryAnswerPacketMixin`, `ServerLoginQueryMixin`, `ClientLoginQueryMixin`, `LoginPayloads`), applying stable profile UUIDs and vanilla whitelist sync before `PlayerList.canPlayerLogin` (resolving the `white-list=true` renamed-key caveat).
+- **Hardened login disconnect & premium guards:** Added an `endoauth$disconnected` guard at `verifyLoginAndFinishConnectionSetup` head in `PremiumLoginMixin` and connection/UUID-premium checks in Fabric `ServerHandshake`.
+- **Deduplicated `ClientKeystore`:** Consolidated Fabric and NeoForge client key/pin management into `dev.endoauth.common.ClientKeystore` with unit tests (`ClientKeystoreTest`, bringing the suite to 20 tests per loader).
+- **NeoForge metadata & build cleanup:** Updated `neoforge.mods.toml` (`logoFile`, `endoauth.neoforge.mixins.json`) and replaced deprecated `project.findProperty` calls in `build.neoforge.gradle.kts` with `providers.gradleProperty`.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

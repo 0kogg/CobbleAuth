@@ -41,6 +41,8 @@ public abstract class PremiumLoginMixin {
     @Shadow
     private String requestedUsername;
 
+    private volatile boolean endoauth$disconnected;
+
     @Inject(method = "handleHello", at = @At("HEAD"), cancellable = true)
     private void endoauth$rateLimitHello(ServerboundHelloPacket packet, CallbackInfo ci) {
         String ip = remoteIp();
@@ -95,6 +97,13 @@ public abstract class PremiumLoginMixin {
         }
         endoauth$ensureWhitelisted(effective);
         return effective;
+    }
+
+    @Inject(method = "verifyLoginAndFinishConnectionSetup", at = @At("HEAD"), cancellable = true)
+    private void endoauth$abortIfDisconnected(GameProfile profile, CallbackInfo ci) {
+        if (this.endoauth$disconnected || (this.connection != null && !this.connection.isConnected())) {
+            ci.cancel();
+        }
     }
 
     private GameProfile endoauth$handleVerifiedPremium(GameProfile profile, String normalizedName) {
@@ -210,6 +219,7 @@ public abstract class PremiumLoginMixin {
     }
 
     private void endoauthDisconnect(Component reason) {
+        this.endoauth$disconnected = true;
         ((ServerLoginPacketListenerImpl) (Object) this).disconnect(reason);
     }
 

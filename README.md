@@ -65,15 +65,16 @@ Back up these files under your instance `config/` directory before upgrading or 
   vanilla's whitelist so `white-list=true` servers do not block Endoauth-authorized players.
 - Passphrase-protected client keys via `ENDOAUTH_KEYSTORE_PASSPHRASE` (PBKDF2 + AES-GCM;
   plaintext fallback with a warning).
-- NeoForge: configuration-phase login adapter and commands implemented; basic key login and
-  renamed-account fallback were runtime-tested locally (with the vanilla whitelist disabled).
-  Caveat: renamed key logins with `white-list=true` may still need the new name whitelisted first
-  (NeoForge proofs run in the configuration phase, after vanilla's whitelist check).
-- 17 unit tests for Ed25519 crypto, keystore encryption, verifier/enrollment logic, and the
+- NeoForge: login-phase custom query handshake (`ClientboundCustomQueryPacket` /
+  `ServerboundCustomQueryAnswerPacket`, wire-compatible with Fabric), shared `ClientKeystore` in
+  `dev.endoauth.common`, and owner commands; full login/premium-probe/whitelist parity including
+  renamed key accounts with `white-list=true`.
+- 20 unit tests for Ed25519 crypto, client keystore/pinning, verifier/enrollment logic, and the
   compatibility report (`./gradlew test`).
 
-Fabric and NeoForge were smoke-tested locally on 2026-12-06: commands, manual and automatic
-first-device enrollment, renamed key fallback, repeat key login, in-game join, vanilla whitelist
-auto-sync (Fabric), premium pending approval, and premium auto-bind with the whitelist gate off
-all worked.
+Both Fabric and NeoForge were runtime-verified locally (2026-12-06) across the full acceptance matrix
+(`white-list` off and `white-list=true` + `whitelist_gate=true`, with a local mock Mojang discovery/session
+server): key auto-enrollment, repeat login, wrong-key rejection, renamed-key fallback with stable UUID,
+unseen/known/renamed premium accounts, key-vs-premium collisions, pending approval, and modless rejections
+all passed.
 

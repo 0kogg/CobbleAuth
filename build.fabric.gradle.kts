@@ -75,7 +75,7 @@ tasks {
         filesMatching("fabric.mod.json") { expand(resourceProps) }
         filesMatching("*.mixins.json") { expand("java" to resourceProps["java"]!!) }
 
-        exclude("META-INF/neoforge.mods.toml")
+        exclude("META-INF/neoforge.mods.toml", "endoauth.neoforge.mixins.json")
     }
 
     withType<Jar> {

@@ -11,10 +11,13 @@ authors = "Endoauth contributors"
 description = "Identity authentication for offline and mixed Minecraft servers."
 displayURL = "https://github.com/0kogg/Endoauth"
 issueTrackerURL = "https://github.com/0kogg/Endoauth/issues"
-iconFile = "assets/endoauth/icon.png"
+logoFile = "assets/endoauth/icon.png"
 
 [[mixins]]
 config = "endoauth.mixins.json"
+
+[[mixins]]
+config = "endoauth.neoforge.mixins.json"
 
 [[dependencies.${id}]]
 modId = "minecraft"

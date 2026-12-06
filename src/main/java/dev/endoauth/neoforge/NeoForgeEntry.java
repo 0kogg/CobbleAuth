@@ -19,8 +19,6 @@ import net.neoforged.neoforge.event.server.ServerStartingEvent;
 public final class NeoForgeEntry {
     public NeoForgeEntry(IEventBus modEventBus) {
         Endoauth.init(FMLPaths.CONFIGDIR.get());
-        modEventBus.addListener(ServerHandshake::registerPayloads);
-        modEventBus.addListener(ServerHandshake::registerConfigurationTasks);
         NeoForge.EVENT_BUS.addListener(Commands::register);
         NeoForge.EVENT_BUS.addListener((ServerStartingEvent event) -> {
             var server = event.getServer();

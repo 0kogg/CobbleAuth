@@ -38,6 +38,11 @@ public final class ServerHandshake {
 
     public static void register() {
         ServerLoginConnectionEvents.QUERY_START.register((handler, server, sender, synchronizer) -> {
+            Connection connection = ((ServerLoginPacketListenerImplAccessor) handler).getConnection();
+            if (connection == null || !connection.isConnected()) {
+                return;
+            }
+
             String name = normalizeName(handler.getUserName());
             Accounts.Account account = Endoauth.accounts().byCurrentName(name).orElse(null);
 
@@ -46,11 +51,19 @@ public final class ServerHandshake {
             if (account != null && account.mode == Accounts.Mode.PREMIUM) {
                 return;
             }
+            GameProfile authenticatedProfile = ((ServerLoginAccessor) (Object) handler).getAuthenticatedProfile();
+            if (authenticatedProfile != null && authenticatedProfile.id() != null) {
+                Accounts.Account byUuid = Endoauth.accounts()
+                        .byProfileUuid(authenticatedProfile.id().toString())
+                        .orElse(null);
+                if (byUuid != null && byUuid.mode == Accounts.Mode.PREMIUM) {
+                    return;
+                }
+            }
             // An unknown name is allowed through the challenge: a valid key identifies its
             // account and Verifier treats the new name as a rename. Only a name that belongs
             // to a different account is rejected.
 
-            Connection connection = ((ServerLoginPacketListenerImplAccessor) handler).getConnection();
             String ip = remoteIp(connection.getRemoteAddress());
             if (!Endoauth.limiter().allow(ip)) {
                 deny(sender, "rate_limited");

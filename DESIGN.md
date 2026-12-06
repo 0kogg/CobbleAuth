@@ -85,7 +85,7 @@ The enrollment boundary is the security root — treat it as the most sensitive 
 
 ## Premium path
 
-Implemented on Fabric:
+Implemented on Fabric and NeoForge:
 
 - Known `KEY` accounts (matched by current name) skip vanilla auth and use the Ed25519 challenge.
 - Known `PREMIUM` accounts and unknown names are forced through vanilla `State.KEY` as a premium probe.
@@ -141,7 +141,8 @@ Implemented direction:
   premium UUID, lock/migrate the mode explicitly, audit it, and invalidate the key path. A failed
   premium probe may fall back to the key challenge only when the name is not reserved by a verified
   premium UUID/account.
-- Remaining: NeoForge premium-probe parity/runtime test (basic key login and renamed fallback are tested on NeoForge), and optional `compat.mode=strict` fail-closed enforcement if desired later.
+- Remaining: optional `compat.mode=strict` fail-closed enforcement if desired later (NeoForge login-phase
+  custom query + premium-probe parity is implemented and verified against `white-list` on and off).
 
 ## Storage
 
@@ -202,17 +203,14 @@ Distinct kick messages are a requirement, not polish.
 - Proxy support, post-quantum hybrid, metrics, honeypots, shadow-ban, multi-version matrix, signed releases.
 - Full Floodgate/Geyser identity routing (compat scan detects Floodgate presence; Bedrock-specific
   verified-UUID handling still needs a Floodgate runtime test).
-- NeoForge renamed-key login with the vanilla whitelist enabled: NeoForge runs the key proof in the
-  configuration phase after vanilla `canPlayerLogin`, so a renamed account may need the new name
-  whitelisted there first. Fabric does not have this limitation.
 
 ## Resolved: login phase timing
 
-**The core assumption holds on Fabric 26.3.** Fabric API's own
-`net.fabricmc.fabric.mixin.networking.ServerLoginPacketListenerImplMixin` `@Redirect`s the call to
-`verifyLoginAndFinishConnectionSetup` inside `tick` and only invokes it when `addon.queryTick()` reports that
-all login queries have completed. Our login-channel handshake therefore finishes **before** vanilla finalizes
-the profile, so we can set `authenticatedProfile` and the stable profile UUID before SkinRestorer reads it.
+Both **Fabric 26.3** and **NeoForge 26.3** run Endoauth's custom query handshake in the **login phase**
+before vanilla finalizes `verifyLoginAndFinishConnectionSetup` (Fabric via Fabric API's `queryTick()`
+redirect; NeoForge via `ServerLoginQueryMixin`, `ClientLoginQueryMixin`, and the custom query payload
+mixins). Consequently, both loaders apply `authenticatedProfile` (stable UUID + current name) and
+sync the vanilla whitelist before `PlayerList.canPlayerLogin` (and before SkinRestorer priority `1100`).
 
 Targets verified against the 26.3 merged Minecraft jar:
 - `private GameProfile authenticatedProfile`

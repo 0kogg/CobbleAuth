@@ -1,9 +1,5 @@
-package dev.endoauth.fabric.client;
+package dev.endoauth.common;
 
-//? if fabric {
-import dev.endoauth.common.Crypto;
-import dev.endoauth.common.Endoauth;
-import dev.endoauth.common.KeystoreCrypto;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -24,6 +20,10 @@ public final class ClientKeystore {
     }
 
     public static void init(Path configDirectory) {
+        init(configDirectory, passphrase());
+    }
+
+    static void init(Path configDirectory, char[] passphrase) {
         try {
             Files.createDirectories(configDirectory);
             Path keyFile = configDirectory.resolve("client.key");
@@ -31,8 +31,7 @@ public final class ClientKeystore {
             if (Files.exists(keyFile) && Files.exists(publicFile)) {
                 String stored = Files.readString(keyFile, StandardCharsets.UTF_8).trim();
                 if (KeystoreCrypto.isEncrypted(stored)) {
-                    char[] passphrase = passphrase();
-                    if (passphrase == null) {
+                    if (passphrase == null || passphrase.length == 0) {
                         throw new IllegalStateException(
                                 "Keystore is encrypted; set ENDOAUTH_KEYSTORE_PASSPHRASE");
                     }
@@ -44,9 +43,8 @@ public final class ClientKeystore {
                 KeyPair pair = Crypto.generateKeyPair();
                 privateKey = pair.getPrivate();
                 encodedPublicKey = Crypto.encode(pair.getPublic());
-                char[] passphrase = passphrase();
                 String stored = Crypto.encode(privateKey);
-                if (passphrase != null) {
+                if (passphrase != null && passphrase.length > 0) {
                     stored = KeystoreCrypto.encrypt(stored, passphrase);
                 } else {
                     Endoauth.LOGGER.log(System.Logger.Level.WARNING,
@@ -111,4 +109,3 @@ public final class ClientKeystore {
         }
     }
 }
-//?}
