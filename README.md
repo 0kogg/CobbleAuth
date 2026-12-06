@@ -51,9 +51,10 @@ Running an `online-mode=false` server normally lets anyone impersonate another p
 
 ### For Offline / Cracked Players
 
-1. Install **CobbleAuth** on your client (Fabric or NeoForge).
+1. Install **CobbleAuth** on your client (Fabric with **Fabric API** required, or NeoForge).
+   - **Recommended client mods:** [Cloth Config](https://modrinth.com/mod/cloth-config) (for the primary client config UI, with a built-in fallback screen if absent) and [Mod Menu](https://modrinth.com/mod/modmenu) on Fabric.
 2. Join the server: your device key is created and enrolled automatically.
-3. Open the **CobbleAuth** client GUI from the Multiplayer screen, **Mod Menu** (Fabric), or **Mods > Config** (NeoForge) anytime to manage your passphrase, pinned servers, and client settings (`config/cobbleauth-client.properties`).
+3. Open the **CobbleAuth** client GUI from the Multiplayer screen, **Mod Menu** (Fabric), or **Mods > Config** (NeoForge) anytime to manage your pinned servers and client settings (`config/cobbleauth-client.properties`).
 
 ---
 

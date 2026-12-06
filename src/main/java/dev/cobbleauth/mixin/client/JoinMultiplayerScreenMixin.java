@@ -1,6 +1,6 @@
 package dev.cobbleauth.mixin.client;
 
-import dev.cobbleauth.client.CobbleAuthClientScreen;
+import dev.cobbleauth.client.CobbleAuthConfigScreens;
 import dev.cobbleauth.client.ScreenCompat;
 import dev.cobbleauth.common.ClientConfig;
 import net.minecraft.client.gui.components.Button;
@@ -31,7 +31,7 @@ public abstract class JoinMultiplayerScreenMixin extends Screen {
                 Button.builder(
                                 Component.literal("CobbleAuth"),
                                 btn -> ScreenCompat.setScreen(
-                                        this.minecraft, new CobbleAuthClientScreen(this)))
+                                        this.minecraft, CobbleAuthConfigScreens.create(this)))
                         .bounds(this.width - 88, 6, 80, 20)
                         .build());
     }

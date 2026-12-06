@@ -14,6 +14,9 @@ val requiredJava: JavaVersion = when {
 }
 
 dependencies {
+    // Optional Cloth Config client UI integration (recommended, not required at runtime).
+    compileOnly("maven.modrinth:cloth-config:${sc.properties["deps.cloth_config"]}")
+
     testImplementation("io.netty:netty-buffer:4.2.16.Final")
     testImplementation("io.netty:netty-codec-base:4.2.16.Final")
     testImplementation("io.netty:netty-common:4.2.16.Final")

@@ -29,8 +29,9 @@ dependencies {
     // The published mod declares a dependency on the aggregate `fabric-api` mod,
     // so the dev runtime needs the full API jar, not just individual modules.
     modImplementation("net.fabricmc.fabric-api:fabric-api:${sc.properties["deps.fabric_api"]}")
-    // Optional Mod Menu config screen integration (not required at runtime).
+    // Optional Mod Menu and Cloth Config client UI integrations (recommended, not required at runtime).
     modCompileOnly("maven.modrinth:modmenu:${sc.properties["deps.modmenu"]}")
+    modCompileOnly("maven.modrinth:cloth-config:${sc.properties["deps.cloth_config"]}")
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

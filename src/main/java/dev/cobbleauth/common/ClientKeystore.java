@@ -259,6 +259,24 @@ public final class ClientKeystore {
         return true;
     }
 
+    /** Replaces the entire saved server pin table atomically (used by config UI list editors). */
+    public static synchronized void replaceAllPins(Map<String, String> updatedPins) {
+        if (pins == null) {
+            return;
+        }
+        pins.clear();
+        if (updatedPins != null) {
+            for (Map.Entry<String, String> entry : updatedPins.entrySet()) {
+                String k = entry.getKey();
+                String v = entry.getValue();
+                if (k != null && !k.isBlank() && v != null && !v.isBlank()) {
+                    pins.setProperty(k.trim(), v.trim());
+                }
+            }
+        }
+        savePins();
+    }
+
     public static synchronized boolean checkPin(String serverId, String fingerprint) {
         return checkPin(serverId, null, fingerprint, false);
     }

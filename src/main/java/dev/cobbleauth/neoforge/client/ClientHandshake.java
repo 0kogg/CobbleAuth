@@ -1,7 +1,7 @@
 package dev.cobbleauth.neoforge.client;
 
 //? if neoforge {
-/*import dev.cobbleauth.client.CobbleAuthClientScreen;
+/*import dev.cobbleauth.client.CobbleAuthConfigScreens;
 import dev.cobbleauth.client.CobbleAuthPinMismatchScreen;
 import dev.cobbleauth.client.ScreenCompat;
 import dev.cobbleauth.common.ClientConfig;
@@ -51,7 +51,7 @@ public final class ClientHandshake {
         if (modContainer != null) {
             modContainer.registerExtensionPoint(
                     IConfigScreenFactory.class,
-                    (container, modListScreen) -> new CobbleAuthClientScreen(modListScreen));
+                    (container, modListScreen) -> CobbleAuthConfigScreens.create(modListScreen));
         }
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
             if (ClientConfig.values().lockKeystoreOnDisconnect() && ClientKeystore.lock()) {

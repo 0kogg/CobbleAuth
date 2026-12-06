@@ -15,8 +15,9 @@ GitHub Releases attach runnable mod jars only, plus a checksum manifest and SPDX
 
 - **Minecraft:** `26.1`, `26.1.1`, `26.1.2`, `26.2`, `26.3`
 - **Java:** `25+` (a **full JDK 25** is required to build from source)
-- **Fabric:** Fabric Loader `>=0.18.4` (`0.19.5` / `0.20.1` tested) and Fabric API (`26.1.2` / `26.2` / `26.3`)
+- **Fabric:** Fabric Loader `>=0.18.4` (`0.19.5` / `0.20.1` tested) and **Fabric API** (required)
 - **NeoForge:** `26.1.x`, `26.2.x`, `26.3.x`
+- **Recommended client mods:** [Cloth Config](https://modrinth.com/mod/cloth-config) (`cloth-config` on Fabric / `cloth_config` on NeoForge) and [Mod Menu](https://modrinth.com/mod/modmenu) on Fabric (built-in fallback UI included if absent)
 - **Optional suggested companion:** No Chat Reports (`nochatreports`) for mixed/offline/Bedrock setups
 
 ## Minimal server configuration
@@ -89,5 +90,6 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 - **Environment / Side:** Client & Server (required on server and key/cracked clients; optional for genuine premium and Floodgate clients)
 - **Dependencies:**
   - Fabric required: `fabric-api`
+  - Client recommended: `cloth-config` (Fabric) / `cloth_config` (NeoForge), `modmenu` (Fabric)
   - Optional / suggested: `nochatreports`
 - **Source / Issues URLs:** `https://github.com/0kogg/CobbleAuth` (`https://github.com/0kogg/CobbleAuth/issues`)

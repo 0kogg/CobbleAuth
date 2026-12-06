@@ -106,6 +106,13 @@ class ClientKeystoreTest {
         assertFalse(ClientKeystore.checkPin("strict.example.net:25565", null, "1111222233334444", true));
         assertNull(ClientKeystore.getPin("strict.example.net:25565"));
         assertTrue(ClientKeystore.checkPin("mc.example.org:25565", null, "aaaaaaaaaaaaaaaa", true));
+
+        ClientKeystore.replaceAllPins(Map.of(
+                "one.example.net:25565", "1111111111111111",
+                "two.example.net:25565", "2222222222222222"));
+        assertEquals(Map.of(
+                "one.example.net:25565", "1111111111111111",
+                "two.example.net:25565", "2222222222222222"), ClientKeystore.listPins());
     }
 
     @Test
