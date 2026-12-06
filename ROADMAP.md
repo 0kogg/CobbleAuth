@@ -78,15 +78,19 @@ Do not break these without an explicit design review:
 
 Goal: make `v0.1.0` safe to publish and easy to reproduce.
 
-- [ ] Publish the GitHub Release for tag `v0.1.0` and confirm CI attaches both loader jars.
-- [ ] Decide whether release assets should include `-sources.jar` or only the mod jars.
-- [ ] Add a short `RELEASE.md` or release-notes template: supported versions, config snippet,
+- [x] Publish the GitHub Release for tag `v0.1.0` and confirm CI attaches both loader jars.
+- [x] Decide whether release assets should include `-sources.jar` or only the mod jars
+      (runnable mod jars only + `SHA256SUMS.txt`; `-sources.jar` excluded).
+- [x] Add a short `RELEASE.md` or release-notes template: supported versions, config snippet,
       known limitations, upgrade notes, and jar checksums.
-- [ ] Smoke test a clean downloaded jar on a fresh server directory (no existing `run/config`).
-- [ ] Verify Modrinth metadata if/when published: title, icon, license (MIT), versions, loaders.
-- [ ] Document backup files explicitly:
+- [x] Smoke test a clean downloaded jar on a fresh server directory (no existing `run/config`)
+      (checksums, clean Fabric 26.3 boot, config generation, `CompatScan` `OK`, and console commands
+      verified; interactive key/premium client joins can be confirmed manually with a live client/Mojang account).
+- [x] Verify Modrinth metadata if/when published: title, icon, license (MIT), versions, loaders
+      (256x256 `icon.png` rendered from `assets/icon.svg`, metadata verified, and checklist recorded in `RELEASE.md`).
+- [x] Document backup files explicitly:
       server: `server.key`, `accounts.properties`, `pending.properties`, `endoauth.properties`, `audit.log`;
-      client: `client.key`, `client.pub`, `servers.properties`.
+      client: `client.key`, `client.pub`, `servers.properties` (documented in `README.md` and `RELEASE.md`).
 
 Acceptance: a new operator can install from the release page, set the two `server.properties`
 values above, join once with a key client, and join once with a premium client.
