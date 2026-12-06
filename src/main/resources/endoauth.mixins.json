@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "package": "dev.endoauth.mixin",
+  "compatibilityLevel": "${java}",
+  "server": [
+    "ServerLoginPacketListenerImplMixin",
+    "PremiumLoginMixin",
+    "LoginAuthFallbackMixin",
+    "accessor.ServerLoginAccessor"
+  ],
+  "client": [
+    "client.ClientHandshakePacketListenerImplMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

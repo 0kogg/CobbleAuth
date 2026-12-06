@@ -1,0 +1,29 @@
+license = "MIT"
+
+modLoader = "javafml"
+loaderVersion = "[1,)"
+
+[[mods]]
+modId = "${id}"
+displayName = "${name}"
+version = "${version}"
+authors = "Endoauth contributors"
+description = "Identity authentication for offline and mixed Minecraft servers."
+logoFile = "assets/endoauth/icon.png"
+
+[[mixins]]
+config = "endoauth.mixins.json"
+
+[[dependencies.${id}]]
+modId = "minecraft"
+type = "required"
+versionRange = "${minecraft}"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${id}]]
+modId = "nochatreports"
+type = "optional"
+versionRange = "[0,)"
+ordering = "NONE"
+side = "SERVER"

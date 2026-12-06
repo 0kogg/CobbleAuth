@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "${id}",
+  "version": "${version}",
+  "name": "${name}",
+  "description": "Identity authentication for offline and mixed Minecraft servers.",
+  "authors": ["Endoauth contributors"],
+  "contact": {
+    "homepage": "https://github.com/endoauth/endoauth"
+  },
+  "license": "MIT",
+  "icon": "assets/endoauth/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.endoauth.fabric.FabricEntry"],
+    "server": ["dev.endoauth.fabric.FabricServerEntry"],
+    "client": ["dev.endoauth.fabric.FabricClientEntry"]
+  },
+  "mixins": ["endoauth.mixins.json"],
+  "depends": {
+    "fabricloader": ">=${loader}",
+    "fabric-api": "*",
+    "minecraft": "${minecraft}",
+    "java": ">=25"
+  },
+  "suggests": {
+    "nochatreports": "*"
+  }
+}
