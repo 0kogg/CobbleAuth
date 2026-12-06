@@ -81,7 +81,7 @@ public final class ClientHandshakeLogic {
         String pinKey = InvitePin.normalizePinKey(serverDataIp, remoteAddr, challenge.serverId());
         String legacyKey = InvitePin.legacyHostKey(remoteAddr);
 
-        if (!ClientKeystore.checkPin(pinKey, legacyKey, fingerprint)) {
+        if (!ClientKeystore.checkPin(pinKey, legacyKey, fingerprint, ClientConfig.values().strictPinning())) {
             CobbleAuth.LOGGER.log(System.Logger.Level.ERROR,
                     "Aborting login: server fingerprint mismatch for " + pinKey);
             String expected = ClientKeystore.getPin(pinKey, legacyKey);

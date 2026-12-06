@@ -53,7 +53,7 @@ Running an `online-mode=false` server normally lets anyone impersonate another p
 
 1. Install **CobbleAuth** on your client (Fabric or NeoForge).
 2. Join the server: your device key is created and enrolled automatically.
-3. Click the **CobbleAuth** button on the Multiplayer screen anytime to add a passphrase or manage server pins.
+3. Open the **CobbleAuth** client GUI from the Multiplayer screen, **Mod Menu** (Fabric), or **Mods > Config** (NeoForge) anytime to manage your passphrase, pinned servers, and client settings (`config/cobbleauth-client.properties`).
 
 ---
 

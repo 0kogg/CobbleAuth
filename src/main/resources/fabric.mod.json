@@ -16,7 +16,8 @@
   "entrypoints": {
     "main": ["dev.cobbleauth.fabric.FabricEntry"],
     "server": ["dev.cobbleauth.fabric.FabricServerEntry"],
-    "client": ["dev.cobbleauth.fabric.FabricClientEntry"]
+    "client": ["dev.cobbleauth.fabric.FabricClientEntry"],
+    "modmenu": ["dev.cobbleauth.fabric.client.CobbleAuthModMenu"]
   },
   "mixins": ["cobbleauth.mixins.json"],
   "depends": {
@@ -26,6 +27,7 @@
     "java": ">=25"
   },
   "suggests": {
-    "nochatreports": "*"
+    "nochatreports": "*",
+    "modmenu": "*"
   }
 }

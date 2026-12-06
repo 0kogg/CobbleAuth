@@ -20,6 +20,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.NameAndId;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.jarcontents.JarContents;
@@ -36,7 +37,7 @@ import net.neoforged.neoforgespi.locating.IModFile;
 
 @Mod("cobbleauth")
 public final class NeoForgeEntry {
-    public NeoForgeEntry(IEventBus modEventBus) {
+    public NeoForgeEntry(IEventBus modEventBus, ModContainer modContainer) {
         CobbleAuth.init(FMLPaths.CONFIGDIR.get());
         NeoForge.EVENT_BUS.addListener(Commands::register);
         NeoForge.EVENT_BUS.addListener((ServerAboutToStartEvent event) -> {
@@ -141,9 +142,10 @@ public final class NeoForgeEntry {
             }
         });
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> CobbleAuth.shutdown());
-        CobbleAuth.scheduleStartupUpdateCheck();
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
-            ClientHandshake.init(modEventBus);
+            ClientHandshake.init(modEventBus, modContainer);
+        } else {
+            CobbleAuth.scheduleStartupUpdateCheck();
         }
         CobbleAuth.LOGGER.log(System.Logger.Level.INFO, "NeoForge adapter initialized");
     }

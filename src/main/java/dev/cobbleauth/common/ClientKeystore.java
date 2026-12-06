@@ -7,7 +7,10 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.PrivateKey;
+import java.util.Collections;
+import java.util.Map;
 import java.util.Properties;
+import java.util.TreeMap;
 
 /** Client-side device key and server fingerprint pin store. */
 public final class ClientKeystore {
@@ -141,6 +144,16 @@ public final class ClientKeystore {
         locked = false;
     }
 
+    /** Clears the decrypted private key from memory if the keystore is encrypted on disk. */
+    public static synchronized boolean lock() {
+        if (!encryptedOnDisk || privateKey == null) {
+            return false;
+        }
+        privateKey = null;
+        locked = true;
+        return true;
+    }
+
     public static synchronized void encryptKey(char[] newPassphrase) throws IOException, GeneralSecurityException {
         if (locked) {
             throw new IllegalStateException("Unlock keystore before encrypting");
@@ -219,11 +232,43 @@ public final class ClientKeystore {
         CobbleAuth.LOGGER.log(System.Logger.Level.WARNING, "Updated pinned fingerprint for " + pinKey + " -> " + fingerprint);
     }
 
+    public static synchronized Map<String, String> listPins() {
+        if (pins == null || pins.isEmpty()) {
+            return Map.of();
+        }
+        TreeMap<String, String> sorted = new TreeMap<>();
+        for (String key : pins.stringPropertyNames()) {
+            String value = pins.getProperty(key);
+            if (value != null && !value.isBlank()) {
+                sorted.put(key, value);
+            }
+        }
+        return Collections.unmodifiableMap(sorted);
+    }
+
+    public static synchronized boolean removePin(String pinKey) {
+        if (pins == null || pinKey == null || pinKey.isEmpty()) {
+            return false;
+        }
+        Object removed = pins.remove(pinKey);
+        if (removed == null) {
+            return false;
+        }
+        savePins();
+        CobbleAuth.LOGGER.log(System.Logger.Level.INFO, "Removed server pin " + pinKey);
+        return true;
+    }
+
     public static synchronized boolean checkPin(String serverId, String fingerprint) {
-        return checkPin(serverId, null, fingerprint);
+        return checkPin(serverId, null, fingerprint, false);
     }
 
     public static synchronized boolean checkPin(String pinKey, String legacyKey, String fingerprint) {
+        return checkPin(pinKey, legacyKey, fingerprint, false);
+    }
+
+    public static synchronized boolean checkPin(
+            String pinKey, String legacyKey, String fingerprint, boolean strictPinning) {
         if (pins == null || pinKey == null || pinKey.isEmpty() || fingerprint == null || fingerprint.isEmpty()) {
             return false;
         }
@@ -245,6 +290,11 @@ public final class ClientKeystore {
             }
         }
         if (previous == null) {
+            if (strictPinning) {
+                CobbleAuth.LOGGER.log(System.Logger.Level.WARNING,
+                        "Strict pinning rejected unpinned server " + pinKey + " (" + fingerprint + ")");
+                return false;
+            }
             pins.setProperty(pinKey, fingerprint);
             savePins();
             CobbleAuth.LOGGER.log(System.Logger.Level.INFO, "Pinned server " + pinKey + " -> " + fingerprint);

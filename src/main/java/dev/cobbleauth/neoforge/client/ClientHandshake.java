@@ -1,8 +1,10 @@
 package dev.cobbleauth.neoforge.client;
 
 //? if neoforge {
-/*import dev.cobbleauth.client.CobbleAuthPinMismatchScreen;
+/*import dev.cobbleauth.client.CobbleAuthClientScreen;
+import dev.cobbleauth.client.CobbleAuthPinMismatchScreen;
 import dev.cobbleauth.client.ScreenCompat;
+import dev.cobbleauth.common.ClientConfig;
 import dev.cobbleauth.common.ClientHandshakeLogic;
 import dev.cobbleauth.common.ClientKeystore;
 import dev.cobbleauth.common.CobbleAuth;
@@ -29,8 +31,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.login.ClientboundCustomQueryPacket;
 import net.minecraft.network.protocol.login.ServerboundCustomQueryAnswerPacket;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
+import net.neoforged.neoforge.common.NeoForge;
 
 // NeoForge login-phase client side of the Ed25519 challenge-response handshake.
 public final class ClientHandshake {
@@ -40,13 +46,26 @@ public final class ClientHandshake {
     private ClientHandshake() {
     }
 
-    public static void init(IEventBus modEventBus) {
+    public static void init(IEventBus modEventBus, ModContainer modContainer) {
         modEventBus.addListener(ClientHandshake::onClientSetup);
+        if (modContainer != null) {
+            modContainer.registerExtensionPoint(
+                    IConfigScreenFactory.class,
+                    (container, modListScreen) -> new CobbleAuthClientScreen(modListScreen));
+        }
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
+            if (ClientConfig.values().lockKeystoreOnDisconnect() && ClientKeystore.lock()) {
+                CobbleAuth.LOGGER.log(System.Logger.Level.INFO,
+                        "Auto-locked encrypted client keystore on disconnect");
+            }
+        });
     }
 
     private static void onClientSetup(FMLClientSetupEvent event) {
-        ClientKeystore.init(FMLPaths.CONFIGDIR.get());
-        CobbleAuth.scheduleStartupUpdateCheck();
+        var configDir = FMLPaths.CONFIGDIR.get();
+        ClientConfig.init(configDir);
+        ClientKeystore.init(configDir);
+        CobbleAuth.scheduleClientUpdateCheck();
         CobbleAuth.LOGGER.log(System.Logger.Level.INFO, "NeoForge client adapter initialized");
     }
 

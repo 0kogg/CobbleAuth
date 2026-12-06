@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -94,5 +95,36 @@ class ClientKeystoreTest {
         assertEquals("aaaaaaaaaaaaaaaa", ClientKeystore.getPin("mc.example.org:25565", "198.51.100.5"));
         assertTrue(ClientKeystore.checkPin("mc.example.org:25565", "198.51.100.5", "aaaaaaaaaaaaaaaa"));
         assertEquals("aaaaaaaaaaaaaaaa", ClientKeystore.getPin("mc.example.org:25565"));
+
+        Map<String, String> listed = ClientKeystore.listPins();
+        assertEquals(2, listed.size());
+        assertTrue(ClientKeystore.removePin("198.51.100.5"));
+        assertFalse(ClientKeystore.removePin("198.51.100.5"));
+        assertEquals(Map.of("mc.example.org:25565", "aaaaaaaaaaaaaaaa"), ClientKeystore.listPins());
+
+        // Strict pinning rejects unpinned servers without auto-pinning them
+        assertFalse(ClientKeystore.checkPin("strict.example.net:25565", null, "1111222233334444", true));
+        assertNull(ClientKeystore.getPin("strict.example.net:25565"));
+        assertTrue(ClientKeystore.checkPin("mc.example.org:25565", null, "aaaaaaaaaaaaaaaa", true));
+    }
+
+    @Test
+    void lockClearsPrivateKeyOnlyWhenEncrypted() throws Exception {
+        Path dir = config.resolve("lock");
+        ClientKeystore.init(dir, null);
+        assertFalse(ClientKeystore.lock());
+        assertNotNull(ClientKeystore.privateKey());
+
+        char[] secret = "lock-test-passphrase".toCharArray();
+        ClientKeystore.encryptKey(secret);
+        String fp = ClientKeystore.publicKeyFingerprint();
+        assertTrue(ClientKeystore.lock());
+        assertTrue(ClientKeystore.isLocked());
+        assertNull(ClientKeystore.privateKey());
+        assertEquals(fp, ClientKeystore.publicKeyFingerprint());
+
+        ClientKeystore.unlock(secret);
+        assertFalse(ClientKeystore.isLocked());
+        assertNotNull(ClientKeystore.privateKey());
     }
 }

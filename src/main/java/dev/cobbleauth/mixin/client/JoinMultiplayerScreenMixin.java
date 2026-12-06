@@ -1,7 +1,8 @@
 package dev.cobbleauth.mixin.client;
 
-import dev.cobbleauth.client.CobbleAuthKeystoreScreen;
+import dev.cobbleauth.client.CobbleAuthClientScreen;
 import dev.cobbleauth.client.ScreenCompat;
+import dev.cobbleauth.common.ClientConfig;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
@@ -11,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Adds a CobbleAuth keystore and pin management button to the Multiplayer screen. */
+/** Adds a CobbleAuth client GUI button to the Multiplayer screen when enabled in ClientConfig. */
 @Mixin(JoinMultiplayerScreen.class)
 public abstract class JoinMultiplayerScreenMixin extends Screen {
     private Button cobbleauth$button;
@@ -22,11 +23,15 @@ public abstract class JoinMultiplayerScreenMixin extends Screen {
 
     @Inject(method = "init", at = @At("TAIL"))
     private void cobbleauth$addKeystoreButton(CallbackInfo ci) {
+        if (!ClientConfig.values().showMultiplayerButton()) {
+            this.cobbleauth$button = null;
+            return;
+        }
         this.cobbleauth$button = this.addRenderableWidget(
                 Button.builder(
                                 Component.literal("CobbleAuth"),
                                 btn -> ScreenCompat.setScreen(
-                                        this.minecraft, new CobbleAuthKeystoreScreen(this)))
+                                        this.minecraft, new CobbleAuthClientScreen(this)))
                         .bounds(this.width - 88, 6, 80, 20)
                         .build());
     }

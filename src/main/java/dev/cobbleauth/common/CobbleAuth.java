@@ -450,7 +450,16 @@ public final class CobbleAuth {
 
     /** Schedules an asynchronous update check shortly after startup if {@code update_checker=true}. */
     public static void scheduleStartupUpdateCheck() {
-        if (!config.updateChecker()) {
+        scheduleUpdateCheckIf(config.updateChecker());
+    }
+
+    /** Schedules an asynchronous client update check if {@code cobbleauth-client.properties} enables it. */
+    public static void scheduleClientUpdateCheck() {
+        scheduleUpdateCheckIf(ClientConfig.values().updateChecker());
+    }
+
+    private static void scheduleUpdateCheckIf(boolean enabled) {
+        if (!enabled) {
             return;
         }
         try {

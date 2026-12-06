@@ -12,6 +12,7 @@ public final class CobbleAuthPinMismatchScreen extends Screen {
     private final String pinKey;
     private final String expectedFingerprint;
     private final String receivedFingerprint;
+    private final boolean unpinnedStrict;
     private final Runnable onAccept;
 
     public CobbleAuthPinMismatchScreen(
@@ -20,10 +21,13 @@ public final class CobbleAuthPinMismatchScreen extends Screen {
             String expectedFingerprint,
             String receivedFingerprint,
             Runnable onAccept) {
-        super(Component.literal("CobbleAuth Server Key Changed"));
+        super(Component.literal(expectedFingerprint == null || expectedFingerprint.isBlank()
+                ? "Unpinned Server (Strict Pinning)"
+                : "CobbleAuth Server Key Changed"));
         this.parent = parent;
         this.pinKey = pinKey;
-        this.expectedFingerprint = expectedFingerprint == null ? "<none>" : expectedFingerprint;
+        this.unpinnedStrict = expectedFingerprint == null || expectedFingerprint.isBlank();
+        this.expectedFingerprint = this.unpinnedStrict ? "<none>" : expectedFingerprint;
         this.receivedFingerprint = receivedFingerprint == null ? "<none>" : receivedFingerprint;
         this.onAccept = onAccept;
     }
@@ -33,12 +37,14 @@ public final class CobbleAuthPinMismatchScreen extends Screen {
         int centerX = this.width / 2;
         int centerY = this.height / 2;
 
-        this.addRenderableWidget(Button.builder(Component.literal("Keep Old Pin (Cancel)"), button -> onClose())
+        String cancelLabel = this.unpinnedStrict ? "Do Not Trust (Cancel)" : "Keep Old Pin (Cancel)";
+        String acceptLabel = this.unpinnedStrict ? "Trust & Pin Server" : "Accept New Pin";
+        this.addRenderableWidget(Button.builder(Component.literal(cancelLabel), button -> onClose())
                 .bounds(centerX - 155, centerY + 34, 150, 20)
                 .build());
 
         this.addRenderableWidget(Button.builder(
-                        Component.literal("Accept New Pin"),
+                        Component.literal(acceptLabel),
                         button -> {
                             ClientKeystore.replacePin(this.pinKey, this.receivedFingerprint);
                             if (this.onAccept != null) {
@@ -61,15 +67,17 @@ public final class CobbleAuthPinMismatchScreen extends Screen {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         int centerX = this.width / 2;
         int centerY = this.height / 2;
-        graphics.centeredText(this.font, this.title, centerX, centerY - 64, 0xFFFF5555);
+        graphics.centeredText(this.font, this.title, centerX, centerY - 64,
+                this.unpinnedStrict ? 0xFFFFD166 : 0xFFFF5555);
         graphics.centeredText(this.font,
                 Component.literal("Server: " + this.pinKey), centerX, centerY - 46, 0xFFFFFFFF);
         graphics.centeredText(this.font,
                 Component.literal("Expected: " + this.expectedFingerprint), centerX, centerY - 28, 0xFFAAAAAA);
         graphics.centeredText(this.font,
                 Component.literal("Received: " + this.receivedFingerprint), centerX, centerY - 14, 0xFFFFAA00);
-        graphics.centeredText(this.font,
-                Component.literal("Accept only if the server operator announced a server.key rotation."),
-                centerX, centerY + 8, 0xFFDDDDDD);
+        String hint = this.unpinnedStrict
+                ? "Strict pinning is enabled. Verify this fingerprint before trusting."
+                : "Accept only if the server operator announced a server.key rotation.";
+        graphics.centeredText(this.font, Component.literal(hint), centerX, centerY + 8, 0xFFDDDDDD);
     }
 }

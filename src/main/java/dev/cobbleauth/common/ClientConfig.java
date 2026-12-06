@@ -1,0 +1,143 @@
+package dev.cobbleauth.common;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.Properties;
+import java.util.Set;
+import java.util.function.Consumer;
+
+/**
+ * Loads, validates, and saves client-only preferences in {@code config/cobbleauth-client.properties}.
+ */
+public final class ClientConfig {
+    public static final String FILE_NAME = "cobbleauth-client.properties";
+
+    private static final Set<String> KNOWN_KEYS = Set.of(
+            "strict_pinning",
+            "show_multiplayer_button",
+            "update_checker",
+            "lock_keystore_on_disconnect");
+
+    public record Values(
+            boolean strictPinning,
+            boolean showMultiplayerButton,
+            boolean updateChecker,
+            boolean lockKeystoreOnDisconnect) {
+
+        public static Values defaults() {
+            return new Values(false, true, true, false);
+        }
+
+        public Values withStrictPinning(boolean value) {
+            return new Values(value, this.showMultiplayerButton, this.updateChecker, this.lockKeystoreOnDisconnect);
+        }
+
+        public Values withShowMultiplayerButton(boolean value) {
+            return new Values(this.strictPinning, value, this.updateChecker, this.lockKeystoreOnDisconnect);
+        }
+
+        public Values withUpdateChecker(boolean value) {
+            return new Values(this.strictPinning, this.showMultiplayerButton, value, this.lockKeystoreOnDisconnect);
+        }
+
+        public Values withLockKeystoreOnDisconnect(boolean value) {
+            return new Values(this.strictPinning, this.showMultiplayerButton, this.updateChecker, value);
+        }
+    }
+
+    private static Path configFile;
+    private static volatile Values current = Values.defaults();
+
+    private ClientConfig() {
+    }
+
+    public static synchronized void init(Path configDirectory) {
+        init(configDirectory, msg -> CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, msg));
+    }
+
+    static synchronized void init(Path configDirectory, Consumer<String> errorLogger) {
+        Consumer<String> log = errorLogger != null ? errorLogger : msg -> {};
+        if (configDirectory == null) {
+            current = Values.defaults();
+            configFile = null;
+            return;
+        }
+        try {
+            Files.createDirectories(configDirectory);
+            configFile = configDirectory.resolve(FILE_NAME);
+            Values defaults = Values.defaults();
+            if (!Files.exists(configFile)) {
+                current = defaults;
+                StorageFiles.storePropertiesAtomic(
+                        configFile, toProperties(defaults), "CobbleAuth client preferences");
+                return;
+            }
+            Properties props = new Properties();
+            try (InputStream in = Files.newInputStream(configFile)) {
+                props.load(in);
+            }
+            for (String key : props.stringPropertyNames()) {
+                if (!KNOWN_KEYS.contains(key)) {
+                    log.accept("[CobbleAuth] Unknown client config key '" + key + "' in "
+                            + FILE_NAME + " (ignored)");
+                }
+            }
+            current = new Values(
+                    parseBoolean(props, "strict_pinning", defaults.strictPinning(), log),
+                    parseBoolean(props, "show_multiplayer_button", defaults.showMultiplayerButton(), log),
+                    parseBoolean(props, "update_checker", defaults.updateChecker(), log),
+                    parseBoolean(props, "lock_keystore_on_disconnect", defaults.lockKeystoreOnDisconnect(), log));
+        } catch (IOException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.WARNING,
+                    "Failed to load " + FILE_NAME + ", using defaults: " + e.getMessage());
+            current = Values.defaults();
+        }
+    }
+
+    public static Values values() {
+        return current;
+    }
+
+    public static synchronized Values save(Values updated) throws IOException {
+        Values next = updated == null ? Values.defaults() : updated;
+        current = next;
+        if (configFile != null) {
+            StorageFiles.storePropertiesAtomic(configFile, toProperties(next), "CobbleAuth client preferences");
+        }
+        return next;
+    }
+
+    public static synchronized Values resetDefaults() throws IOException {
+        return save(Values.defaults());
+    }
+
+    private static Properties toProperties(Values v) {
+        Properties props = new Properties();
+        props.setProperty("strict_pinning", Boolean.toString(v.strictPinning()));
+        props.setProperty("show_multiplayer_button", Boolean.toString(v.showMultiplayerButton()));
+        props.setProperty("update_checker", Boolean.toString(v.updateChecker()));
+        props.setProperty("lock_keystore_on_disconnect", Boolean.toString(v.lockKeystoreOnDisconnect()));
+        return props;
+    }
+
+    private static boolean parseBoolean(
+            Properties props, String key, boolean fallback, Consumer<String> errorLogger) {
+        String raw = props.getProperty(key);
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String normalized = raw.trim().toLowerCase(Locale.ROOT);
+        if ("true".equals(normalized) || "yes".equals(normalized) || "1".equals(normalized)) {
+            return true;
+        }
+        if ("false".equals(normalized) || "no".equals(normalized) || "0".equals(normalized)) {
+            return false;
+        }
+        errorLogger.accept("[CobbleAuth] Invalid boolean for client config '" + key + "': '" + raw
+                + "' (using default: " + fallback + ")");
+        return fallback;
+    }
+}
