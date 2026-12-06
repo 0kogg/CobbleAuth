@@ -23,6 +23,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.time.Instant;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -316,5 +317,90 @@ class Phase5And6Test {
         checker.setTransportForTest(uri -> new UpdateChecker.Response(404, "{}"));
         UpdateChecker.UpdateInfo none = checker.checkBlocking();
         assertEquals(UpdateChecker.State.UP_TO_DATE, none.state());
+    }
+
+    @Test
+    void bundledCommunityLocalizationsLoadCleanly() {
+        List<String> locales = List.of("en_us", "es_es", "pt_br", "vi_vn", "id_id", "ru_ru");
+        for (String locale : locales) {
+            Localization.load(null, locale);
+            assertFalse(Verifier.kickText("not_whitelisted").isEmpty(), locale);
+            assertFalse(Verifier.kickText("premium_unverified").isEmpty(), locale);
+            assertTrue(Verifier.kickText("client_outdated").contains("Solution:\n"), locale);
+        }
+        Localization.load(null, "en_us");
+    }
+
+    @Test
+    void enforcesMinClientVersionAndBuildsDiscordEmbedPayloads() throws Exception {
+        Path cfgDir = tempDir.resolve("min-ver");
+        CobbleAuth.init(cfgDir);
+        Files.writeString(cfgDir.resolve("cobbleauth.properties"),
+                "auto_enroll=true\nmin_client_version=1.0.0\nwebhook_format=discord\n");
+        CobbleAuth.reloadConfig();
+
+        var issued = ServerHandshakeLogic.issueChallenge();
+        KeyPair clientKeys = Crypto.generateKeyPair();
+        String clientPub = Crypto.encode(clientKeys.getPublic());
+        byte[] transcript = Crypto.transcript(
+                CobbleAuth.SERVER_ID, CobbleAuth.serverFingerprint(), issued.nonce(), clientPub, issued.timestamp(), "");
+        byte[] sig = Crypto.sign(clientKeys.getPrivate(), transcript);
+
+        byte[] hiddenProof = HandshakeWire.encodeProof(new HandshakeWire.Proof(
+                clientPub, sig, issued.nonce(), issued.timestamp(), "hidden", ""));
+        var hiddenRes = ServerHandshakeLogic.verifyProof(issued, "203.0.113.50", "HiddenUser", hiddenProof);
+        assertFalse(hiddenRes.accepted());
+        assertEquals("client_outdated", hiddenRes.reasonCode());
+
+        byte[] oldProof = HandshakeWire.encodeProof(new HandshakeWire.Proof(
+                clientPub, sig, issued.nonce(), issued.timestamp(), "0.4.0-beta.1", ""));
+        var oldRes = ServerHandshakeLogic.verifyProof(issued, "203.0.113.50", "OldUser", oldProof);
+        assertFalse(oldRes.accepted());
+        assertEquals("client_outdated", oldRes.reasonCode());
+
+        byte[] validProof = HandshakeWire.encodeProof(new HandshakeWire.Proof(
+                clientPub, sig, issued.nonce(), issued.timestamp(), "1.0.0", ""));
+        var okRes = ServerHandshakeLogic.verifyProof(issued, "203.0.113.50", "ModernUser", validProof);
+        assertTrue(okRes.accepted(), okRes.reasonCode());
+
+        String discordJson = WebhookNotifier.buildPayload("enroll", "player=ModernUser", true);
+        assertTrue(discordJson.contains("\"embeds\""));
+        assertTrue(discordJson.contains("\"title\":\"CobbleAuth · ENROLL\""));
+        assertTrue(discordJson.contains("\"description\":\"player=ModernUser\""));
+    }
+
+    @Test
+    void verifiesSignedProxyForwardingEnvelopesAndDetectsHardwareConfig() throws Exception {
+        KeyPair proxyKeys = Crypto.generateKeyPair();
+        long nowSec = Instant.now().getEpochSecond();
+        ReplayCache replays = new ReplayCache();
+        String uuid = UUID.randomUUID().toString();
+        String internalId = UUID.randomUUID().toString();
+        ProxyForwarding.Envelope signed = ProxyForwarding.signEnvelope(
+                proxyKeys.getPrivate(), "ProxyPlayer", Accounts.Mode.KEY, uuid, internalId,
+                "198.51.100.77", "", nowSec, "nonce-proxy-1");
+        byte[] wire = ProxyForwarding.encodeEnvelope(signed);
+
+        var ok = ProxyForwarding.verifyEnvelope(wire, proxyKeys.getPublic(), 30, replays, nowSec);
+        assertTrue(ok.accepted(), ok.reason());
+        assertEquals("ProxyPlayer", ok.envelope().playerName());
+        assertEquals(uuid, ok.envelope().profileUuid());
+        assertEquals("198.51.100.77", ok.envelope().clientIp());
+
+        var replay = ProxyForwarding.verifyEnvelope(wire, proxyKeys.getPublic(), 30, replays, nowSec);
+        assertFalse(replay.accepted());
+        assertEquals("proxy_replay", replay.reason());
+
+        var stale = ProxyForwarding.verifyEnvelope(wire, proxyKeys.getPublic(), 30, new ReplayCache(), nowSec + 120);
+        assertFalse(stale.accepted());
+        assertEquals("proxy_timestamp_skew", stale.reason());
+
+        KeyPair wrongProxy = Crypto.generateKeyPair();
+        var badSig = ProxyForwarding.verifyEnvelope(wire, wrongProxy.getPublic(), 30, new ReplayCache(), nowSec);
+        assertFalse(badSig.accepted());
+        assertEquals("bad_proxy_signature", badSig.reason());
+
+        var missingCfg = HardwareKeySupport.detect(tempDir.resolve("missing-pkcs11.cfg").toString());
+        assertFalse(missingCfg.available());
     }
 }

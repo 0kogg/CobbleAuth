@@ -9,12 +9,12 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class InvitePinTest {
-    private static final String FP = "0123456789abcdef";
+    private static final String FP = "0123456789abcdef0123456789abcdef";
 
     @Test
     void parsesUriWithAndWithoutPort() {
         Optional<InvitePin.ParsedInvite> withPort = InvitePin.parse(
-                "cobbleauth://pin?host=Play.Example.NET:25566&fp=0123456789ABCDEF");
+                "cobbleauth://pin?host=Play.Example.NET:25566&fp=0123456789ABCDEF0123456789ABCDEF");
         assertTrue(withPort.isPresent());
         assertEquals("play.example.net", withPort.get().host());
         assertEquals(25566, withPort.get().port());

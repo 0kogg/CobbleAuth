@@ -2,6 +2,7 @@ package dev.cobbleauth.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -85,44 +86,52 @@ class ClientKeystoreTest {
         Path dir = config.resolve("pins");
         ClientKeystore.init(dir, null);
 
+        String fp1 = "0123456789abcdef0123456789abcdef";
+        String fp2 = "fedcba9876543210fedcba9876543210";
+        String fpA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        String fpB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        String fpStrict = "11112222333344441111222233334444";
+        String fpOne = "11111111111111111111111111111111";
+        String fpTwo = "22222222222222222222222222222222";
+
         assertEquals(ClientKeystore.PrePinResult.PINNED,
-                ClientKeystore.prePin("play.example.net:25565", "0123456789abcdef"));
+                ClientKeystore.prePin("play.example.net:25565", fp1));
         assertEquals(ClientKeystore.PrePinResult.ALREADY_MATCHES,
-                ClientKeystore.prePin("play.example.net:25565", "0123456789abcdef"));
+                ClientKeystore.prePin("play.example.net:25565", fp1));
         assertEquals(ClientKeystore.PrePinResult.MISMATCH,
-                ClientKeystore.prePin("play.example.net:25565", "fedcba9876543210"));
+                ClientKeystore.prePin("play.example.net:25565", fp2));
 
-        assertTrue(ClientKeystore.checkPin("play.example.net:25565", null, "0123456789abcdef"));
-        assertFalse(ClientKeystore.checkPin("play.example.net:25565", null, "fedcba9876543210"));
+        assertTrue(ClientKeystore.checkPin("play.example.net:25565", null, fp1));
+        assertFalse(ClientKeystore.checkPin("play.example.net:25565", null, fp2));
 
-        ClientKeystore.replacePin("play.example.net:25565", "fedcba9876543210");
-        assertTrue(ClientKeystore.checkPin("play.example.net:25565", null, "fedcba9876543210"));
+        ClientKeystore.replacePin("play.example.net:25565", fp2);
+        assertTrue(ClientKeystore.checkPin("play.example.net:25565", null, fp2));
 
         // Legacy bare-IP pin migrates seamlessly to normalized host:port key on match
-        Files.writeString(dir.resolve("servers.properties"), "198.51.100.5=aaaaaaaaaaaaaaaa\n");
+        Files.writeString(dir.resolve("servers.properties"), "198.51.100.5=" + fpA + "\n");
         ClientKeystore.init(dir, null);
-        assertFalse(ClientKeystore.checkPin("mc.example.org:25565", "198.51.100.5", "bbbbbbbbbbbbbbbb"));
-        assertEquals("aaaaaaaaaaaaaaaa", ClientKeystore.getPin("mc.example.org:25565", "198.51.100.5"));
-        assertTrue(ClientKeystore.checkPin("mc.example.org:25565", "198.51.100.5", "aaaaaaaaaaaaaaaa"));
-        assertEquals("aaaaaaaaaaaaaaaa", ClientKeystore.getPin("mc.example.org:25565"));
+        assertFalse(ClientKeystore.checkPin("mc.example.org:25565", "198.51.100.5", fpB));
+        assertEquals(fpA, ClientKeystore.getPin("mc.example.org:25565", "198.51.100.5"));
+        assertTrue(ClientKeystore.checkPin("mc.example.org:25565", "198.51.100.5", fpA));
+        assertEquals(fpA, ClientKeystore.getPin("mc.example.org:25565"));
 
         Map<String, String> listed = ClientKeystore.listPins();
         assertEquals(2, listed.size());
         assertTrue(ClientKeystore.removePin("198.51.100.5"));
         assertFalse(ClientKeystore.removePin("198.51.100.5"));
-        assertEquals(Map.of("mc.example.org:25565", "aaaaaaaaaaaaaaaa"), ClientKeystore.listPins());
+        assertEquals(Map.of("mc.example.org:25565", fpA), ClientKeystore.listPins());
 
         // Strict pinning rejects unpinned servers without auto-pinning them
-        assertFalse(ClientKeystore.checkPin("strict.example.net:25565", null, "1111222233334444", true));
+        assertFalse(ClientKeystore.checkPin("strict.example.net:25565", null, fpStrict, true));
         assertNull(ClientKeystore.getPin("strict.example.net:25565"));
-        assertTrue(ClientKeystore.checkPin("mc.example.org:25565", null, "aaaaaaaaaaaaaaaa", true));
+        assertTrue(ClientKeystore.checkPin("mc.example.org:25565", null, fpA, true));
 
         ClientKeystore.replaceAllPins(Map.of(
-                "one.example.net:25565", "1111111111111111",
-                "two.example.net:25565", "2222222222222222"));
+                "one.example.net:25565", fpOne,
+                "two.example.net:25565", fpTwo));
         assertEquals(Map.of(
-                "one.example.net:25565", "1111111111111111",
-                "two.example.net:25565", "2222222222222222"), ClientKeystore.listPins());
+                "one.example.net:25565", fpOne,
+                "two.example.net:25565", fpTwo), ClientKeystore.listPins());
     }
 
     @Test
@@ -267,5 +276,36 @@ class ClientKeystoreTest {
         HandshakeWire.Proof proof = HandshakeWire.readProof(
                 io.netty.buffer.Unpooled.wrappedBuffer(accepted.proofBytes()));
         assertEquals("hidden", proof.version());
+    }
+
+    @Test
+    void exportsImportsEncryptedDeviceBundleAndRotatesKeypair() throws Exception {
+        Path srcDir = config.resolve("bundle-src");
+        ClientKeystore.init(srcDir, null);
+        String originalPub = ClientKeystore.publicKey();
+        String originalFp = ClientKeystore.publicKeyFingerprint();
+        assertEquals(32, originalFp.length());
+        ClientKeystore.prePin("play.example.net:25565", "0123456789abcdef0123456789abcdef");
+
+        Path bundle = config.resolve("transfer/device.bundle");
+        ClientKeystore.exportEncryptedBundle(bundle, "transfer-pass".toCharArray());
+        assertTrue(Files.exists(bundle));
+
+        Path dstDir = config.resolve("bundle-dst");
+        ClientKeystore.init(dstDir, null);
+        assertNotEquals(originalPub, ClientKeystore.publicKey());
+
+        assertThrows(java.security.GeneralSecurityException.class,
+                () -> ClientKeystore.importEncryptedBundle(bundle, "wrong-pass".toCharArray(), null));
+
+        int importedPins = ClientKeystore.importEncryptedBundle(bundle, "transfer-pass".toCharArray(), null);
+        assertEquals(1, importedPins);
+        assertEquals(originalPub, ClientKeystore.publicKey());
+        assertEquals(originalFp, ClientKeystore.publicKeyFingerprint());
+        assertEquals("0123456789abcdef0123456789abcdef", ClientKeystore.getPin("play.example.net:25565"));
+
+        String rotatedFp = ClientKeystore.rotateKeyPair(null);
+        assertEquals(32, rotatedFp.length());
+        assertNotEquals(originalFp, rotatedFp);
     }
 }

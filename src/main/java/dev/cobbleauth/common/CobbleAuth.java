@@ -98,6 +98,7 @@ public final class CobbleAuth {
             audit.configure(config.auditRedactIps(), config.auditMaxBytes(), config.auditRetentionDays());
             accounts = Accounts.load(configDir);
             pendingApprovals = PendingApprovals.load(configDir);
+            pendingApprovals.pruneExpired(config.pendingTtlHours());
             replays = new ReplayCache();
             limiter = new RateLimiter();
             updateChecker.resetNotifications();
@@ -120,8 +121,12 @@ public final class CobbleAuth {
         if (config.geoipAnomalyAlerts()) {
             geoIp.load(directory);
         }
-        webhooks.configure(config.webhookUrl(), config.webhookEvents(), config.webhookIncludeIp());
+        webhooks.configure(
+                config.webhookUrl(), config.webhookEvents(), config.webhookIncludeIp(), config.webhookFormat());
         metricsServer.reconfigure(config.metricsEnabled(), config.metricsPrometheusPort(), stats);
+        if (pendingApprovals != null) {
+            pendingApprovals.pruneExpired(config.pendingTtlHours());
+        }
     }
 
     public static synchronized String reloadConfig() throws IOException {
@@ -151,7 +156,11 @@ public final class CobbleAuth {
                 + "\n  metrics_enabled=" + config.metricsEnabled()
                 + "\n  geoip_anomaly_alerts=" + config.geoipAnomalyAlerts()
                 + "\n  experimental_e2e_chat=" + config.experimentalE2eChat()
-                + "\n  update_checker=" + config.updateChecker();
+                + "\n  update_checker=" + config.updateChecker()
+                + "\n  pending_ttl_hours=" + config.pendingTtlHours()
+                + "\n  min_client_version=" + (config.minClientVersion().isEmpty() ? "<unset>" : config.minClientVersion())
+                + "\n  webhook_format=" + config.webhookFormat()
+                + "\n  proxy_forwarding=" + config.proxyForwarding();
     }
 
     public static void shutdown() {
@@ -454,6 +463,30 @@ public final class CobbleAuth {
 
     public static boolean updateCheckerEnabled() {
         return config.updateChecker();
+    }
+
+    public static int pendingTtlHours() {
+        return config.pendingTtlHours();
+    }
+
+    public static String minClientVersion() {
+        return config.minClientVersion();
+    }
+
+    public static String webhookFormat() {
+        return config.webhookFormat();
+    }
+
+    public static boolean proxyForwardingEnabled() {
+        return "verify".equalsIgnoreCase(config.proxyForwarding());
+    }
+
+    public static String proxyPublicKey() {
+        return config.proxyPublicKey();
+    }
+
+    public static int proxyMaxSkewSeconds() {
+        return config.proxyMaxSkewSeconds();
     }
 
     /** Schedules an asynchronous update check shortly after startup if {@code update_checker=true}. */

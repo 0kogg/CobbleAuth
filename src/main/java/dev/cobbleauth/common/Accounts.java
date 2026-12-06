@@ -2,9 +2,11 @@ package dev.cobbleauth.common;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -47,7 +49,10 @@ public final class Accounts {
         public final Set<String> publicKeys = new LinkedHashSet<>();
         public final List<String> aliases = new ArrayList<>();
         public final Map<String, DeviceInfo> deviceMetadata = new LinkedHashMap<>();
+        public final List<String> recoveryHashes = new ArrayList<>();
         public boolean allowNextDeviceEnroll;
+        public long createdEpochMillis;
+        public long lastLoginEpochMillis;
 
         private Account(String internalId, String name, Mode mode, String profileUuid) {
             this.internalId = internalId;
@@ -102,6 +107,15 @@ public final class Accounts {
             account.allowNextDeviceEnroll = Boolean.parseBoolean(
                     properties.getProperty(prefix + "allowEnroll", "false"));
             account.floodgateXuid = sanitizeField(properties.getProperty(prefix + "xuid", ""));
+            account.createdEpochMillis = parseLong(properties.getProperty(prefix + "createdAt", "0"));
+            account.lastLoginEpochMillis = parseLong(properties.getProperty(prefix + "lastLoginAt", "0"));
+            String recHashes = properties.getProperty(prefix + "recoveryHashes", "");
+            for (String hash : recHashes.split(",")) {
+                String clean = sanitizeField(hash);
+                if (!clean.isEmpty() && !account.recoveryHashes.contains(clean)) {
+                    account.recoveryHashes.add(clean);
+                }
+            }
             for (String encodedKey : account.publicKeys) {
                 String fp = fingerprintOf(encodedKey);
                 String devPrefix = prefix + "dev." + fp + ".";
@@ -164,6 +178,15 @@ public final class Accounts {
             if (account.allowNextDeviceEnroll) {
                 properties.setProperty(prefix + "allowEnroll", "true");
             }
+            if (account.createdEpochMillis > 0) {
+                properties.setProperty(prefix + "createdAt", Long.toString(account.createdEpochMillis));
+            }
+            if (account.lastLoginEpochMillis > 0) {
+                properties.setProperty(prefix + "lastLoginAt", Long.toString(account.lastLoginEpochMillis));
+            }
+            if (!account.recoveryHashes.isEmpty()) {
+                properties.setProperty(prefix + "recoveryHashes", String.join(",", account.recoveryHashes));
+            }
             for (String encodedKey : account.publicKeys) {
                 DeviceInfo info = account.deviceMetadata.get(encodedKey);
                 if (info == null) {
@@ -191,6 +214,7 @@ public final class Accounts {
 
     public synchronized Account create(String name, Mode mode, String profileUuid) throws IOException {
         Account account = new Account(UUID.randomUUID().toString(), sanitizeField(name), mode, profileUuid);
+        account.createdEpochMillis = System.currentTimeMillis();
         byId.put(account.internalId, account);
         save();
         return account;
@@ -289,7 +313,167 @@ public final class Accounts {
         if (info.enrolledEpochMillis <= 0) {
             info.enrolledEpochMillis = epochMillis;
         }
+        account.lastLoginEpochMillis = Math.max(account.lastLoginEpochMillis, epochMillis);
+        if (account.createdEpochMillis <= 0) {
+            account.createdEpochMillis = epochMillis;
+        }
         save();
+    }
+
+    public synchronized void touchLogin(Account account, long epochMillis) throws IOException {
+        if (account == null || epochMillis <= 0) {
+            return;
+        }
+        account.lastLoginEpochMillis = Math.max(account.lastLoginEpochMillis, epochMillis);
+        if (account.createdEpochMillis <= 0) {
+            account.createdEpochMillis = epochMillis;
+        }
+        save();
+    }
+
+    private static final String RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    /** Replaces the account's one-time recovery codes and returns the plaintext codes once. */
+    public synchronized List<String> generateRecoveryCodes(Account account, int count) throws IOException {
+        if (account.mode != Mode.KEY) {
+            throw new IllegalArgumentException("Recovery codes apply only to KEY accounts");
+        }
+        int effectiveCount = Math.max(1, Math.min(count, 10));
+        List<String> plaintext = new ArrayList<>(effectiveCount);
+        account.recoveryHashes.clear();
+        for (int i = 0; i < effectiveCount; i++) {
+            byte[] random = Crypto.randomBytes(12);
+            StringBuilder code = new StringBuilder(14);
+            for (int c = 0; c < 12; c++) {
+                if (c > 0 && c % 4 == 0) {
+                    code.append('-');
+                }
+                int idx = Byte.toUnsignedInt(random[c]) % RECOVERY_ALPHABET.length();
+                code.append(RECOVERY_ALPHABET.charAt(idx));
+            }
+            String formatted = code.toString();
+            plaintext.add(formatted);
+            account.recoveryHashes.add(hashRecoveryCode(formatted));
+        }
+        save();
+        return Collections.unmodifiableList(plaintext);
+    }
+
+    /** Verifies and consumes a single-use recovery code, enabling next-device enrollment on success. */
+    public synchronized boolean consumeRecoveryCode(Account account, String rawCode) throws IOException {
+        String candidateHash = hashRecoveryCode(rawCode);
+        if (candidateHash == null || account == null || account.recoveryHashes.isEmpty()) {
+            return false;
+        }
+        byte[] candidateBytes = candidateHash.getBytes(StandardCharsets.UTF_8);
+        int matchedIndex = -1;
+        for (int i = 0; i < account.recoveryHashes.size(); i++) {
+            byte[] storedBytes = account.recoveryHashes.get(i).getBytes(StandardCharsets.UTF_8);
+            if (MessageDigest.isEqual(candidateBytes, storedBytes)) {
+                matchedIndex = i;
+                break;
+            }
+        }
+        if (matchedIndex < 0) {
+            return false;
+        }
+        account.recoveryHashes.remove(matchedIndex);
+        account.allowNextDeviceEnroll = true;
+        save();
+        return true;
+    }
+
+    private static String hashRecoveryCode(String rawCode) {
+        if (rawCode == null) {
+            return null;
+        }
+        StringBuilder normalized = new StringBuilder();
+        for (int i = 0; i < rawCode.length(); i++) {
+            char c = Character.toUpperCase(rawCode.charAt(i));
+            if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+                normalized.append(c);
+            }
+        }
+        if (normalized.length() < 8) {
+            return null;
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(normalized.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : digest) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    public synchronized long lastActivityEpochMillis(Account account) {
+        long latest = Math.max(account.lastLoginEpochMillis, account.createdEpochMillis);
+        for (DeviceInfo info : account.deviceMetadata.values()) {
+            latest = Math.max(latest, Math.max(info.lastSeenEpochMillis, info.enrolledEpochMillis));
+        }
+        return latest;
+    }
+
+    /** Finds inactive KEY accounts whose known last activity is older than {@code cutoffEpochMillis}. */
+    public synchronized List<Account> findInactiveKeyAccounts(long cutoffEpochMillis) {
+        List<Account> stale = new ArrayList<>();
+        for (Account account : byId.values()) {
+            if (account.mode != Mode.KEY) {
+                continue;
+            }
+            long activity = lastActivityEpochMillis(account);
+            if (activity > 0 && activity < cutoffEpochMillis) {
+                stale.add(account);
+            }
+        }
+        return stale;
+    }
+
+    /** Merges keys, metadata, aliases, and recovery codes from {@code source} into {@code target} and removes {@code source}. */
+    public synchronized int mergeKeyAccounts(Account source, Account target) throws IOException {
+        if (source == null || target == null || source.internalId.equals(target.internalId)) {
+            throw new IllegalArgumentException("Source and target must be two distinct accounts");
+        }
+        if (source.mode != Mode.KEY || target.mode != Mode.KEY) {
+            throw new IllegalArgumentException("Only KEY accounts can be merged");
+        }
+        int movedKeys = 0;
+        for (String key : source.publicKeys) {
+            if (target.publicKeys.add(key)) {
+                movedKeys++;
+            }
+            DeviceInfo info = source.deviceMetadata.get(key);
+            if (info != null && !target.deviceMetadata.containsKey(key)) {
+                target.deviceMetadata.put(key, info);
+            }
+        }
+        if (!source.name.isEmpty() && !target.name.equalsIgnoreCase(source.name)
+                && !target.aliases.contains(source.name)) {
+            target.aliases.add(sanitizeField(source.name));
+        }
+        for (String alias : source.aliases) {
+            if (!alias.isEmpty() && !target.name.equalsIgnoreCase(alias) && !target.aliases.contains(alias)) {
+                target.aliases.add(alias);
+            }
+        }
+        for (String hash : source.recoveryHashes) {
+            if (!target.recoveryHashes.contains(hash)) {
+                target.recoveryHashes.add(hash);
+            }
+        }
+        target.lastLoginEpochMillis = Math.max(target.lastLoginEpochMillis, source.lastLoginEpochMillis);
+        byId.remove(source.internalId);
+        try {
+            save();
+        } catch (IOException | RuntimeException e) {
+            byId.put(source.internalId, source);
+            throw e;
+        }
+        return movedKeys;
     }
 
     public synchronized void setKeyLabel(Account account, String encodedKey, String label) throws IOException {

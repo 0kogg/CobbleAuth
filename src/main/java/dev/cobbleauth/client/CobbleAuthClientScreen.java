@@ -152,11 +152,19 @@ public class CobbleAuthClientScreen extends Screen {
         }).bounds(right - 54, this.panelTop + 26, 54, 16).build());
 
         int actionY = this.panelTop + 56;
+        int btnGap = 5;
+        int totalW = right - left;
+        int btnW = (totalW - btnGap * 2) / 3;
         this.addRenderableWidget(Button.builder(Component.literal("Copy Device ID"), b -> copyFingerprint())
-                .bounds(left, actionY, 102, 18)
+                .bounds(left, actionY, btnW, 18)
                 .build());
         this.addRenderableWidget(Button.builder(Component.literal("Copy Public Key"), b -> copyPublicKey())
-                .bounds(left + 108, actionY, 106, 18)
+                .bounds(left + btnW + btnGap, actionY, btnW, 18)
+                .build());
+        this.addRenderableWidget(Button.builder(
+                        Component.literal("Transfer / Rotate"),
+                        b -> ScreenCompat.setScreen(this.minecraft, new CobbleAuthBundleScreen(this)))
+                .bounds(left + (btnW + btnGap) * 2, actionY, totalW - (btnW + btnGap) * 2, 18)
                 .build());
 
         int securityY = actionY + 24;
@@ -385,7 +393,7 @@ public class CobbleAuthClientScreen extends Screen {
         String raw = this.inviteBox == null ? "" : this.inviteBox.getValue();
         Optional<InvitePin.ParsedInvite> parsed = InvitePin.parse(raw);
         if (parsed.isEmpty()) {
-            setStatus("Invalid invite. Use host#cobbleauth=<16hex> or cobbleauth://pin?host=...&fp=...",
+            setStatus("Invalid invite. Use host#cobbleauth=<32hex> or cobbleauth://pin?host=...&fp=...",
                     0xFFFF5555);
             return;
         }

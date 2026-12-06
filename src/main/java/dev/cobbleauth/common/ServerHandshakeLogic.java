@@ -99,6 +99,21 @@ public final class ServerHandshakeLogic {
                     false, "challenge_mismatch", null, false, proof.clientKey(), proof.version(), null);
         }
 
+        String minVersion = CobbleAuth.minClientVersion();
+        if (minVersion != null && !minVersion.isEmpty()) {
+            String offeredVersion = proof.version() == null ? "" : proof.version().trim();
+            boolean outdated = offeredVersion.isEmpty()
+                    || "hidden".equalsIgnoreCase(offeredVersion)
+                    || "0.0.0".equals(offeredVersion)
+                    || UpdateChecker.compareVersions(minVersion, offeredVersion) > 0;
+            if (outdated) {
+                CobbleAuth.limiter().recordFailure(ip);
+                CobbleAuth.stats().recordFailure("client_outdated");
+                return new VerifiedProof(
+                        false, "client_outdated", null, false, proof.clientKey(), proof.version(), null);
+            }
+        }
+
         byte[] transcript = Crypto.transcript(
                 CobbleAuth.SERVER_ID,
                 CobbleAuth.serverFingerprint(),

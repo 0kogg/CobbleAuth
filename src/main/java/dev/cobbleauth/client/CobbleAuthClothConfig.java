@@ -173,7 +173,7 @@ public final class CobbleAuthClothConfig {
         ConfigCategory pinsCat = builder.getOrCreateCategory(Component.literal("Pinned Servers"));
         pinsCat.addEntry(entries.startTextDescription(
                         Component.literal(
-                                "Formats: host[:port]=<16hex>, host#cobbleauth=<16hex>, or cobbleauth://pin?host=...&fp=..."))
+                                "Formats: host[:port]=<32hex>, host#cobbleauth=<32hex>, or cobbleauth://pin?host=...&fp=..."))
                 .build());
         pinsCat.addEntry(entries.startStrList(Component.literal("Saved Server Pins"), editedPins)
                 .setDefaultValue(List.of())

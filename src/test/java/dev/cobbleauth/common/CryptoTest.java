@@ -60,6 +60,7 @@ class CryptoTest {
         KeyPair first = Crypto.generateKeyPair();
         KeyPair second = Crypto.generateKeyPair();
         String fingerprint = Crypto.fingerprint(first.getPublic());
+        assertEquals(32, fingerprint.length());
         assertArrayEquals(fingerprint.getBytes(StandardCharsets.UTF_8),
                 Crypto.fingerprint(first.getPublic()).getBytes(StandardCharsets.UTF_8));
         assertNotEquals(fingerprint, Crypto.fingerprint(second.getPublic()));

@@ -68,12 +68,12 @@ public final class Crypto {
         return bytes;
     }
 
-    /** Short, human-comparable identifier for out-of-band verification. */
+    /** 128-bit lowercase hex identifier for out-of-band verification and server pins. */
     public static String fingerprint(PublicKey key) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(key.getEncoded());
-            StringBuilder result = new StringBuilder();
-            for (int i = 0; i < 8; i++) {
+            StringBuilder result = new StringBuilder(32);
+            for (int i = 0; i < 16; i++) {
                 result.append(String.format("%02x", digest[i]));
             }
             return result.toString();

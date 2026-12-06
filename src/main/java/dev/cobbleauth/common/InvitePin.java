@@ -21,7 +21,7 @@ public final class InvitePin {
     }
 
     public static boolean isValidFingerprint(String fp) {
-        if (fp == null || fp.length() != 16) {
+        if (fp == null || fp.length() != 32) {
             return false;
         }
         for (int i = 0; i < fp.length(); i++) {

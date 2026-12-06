@@ -149,6 +149,26 @@ public final class PendingApprovals {
         }
     }
 
+    public synchronized int pruneExpired(int ttlHours) throws IOException {
+        if (ttlHours <= 0 || byUuid.isEmpty()) {
+            return 0;
+        }
+        long cutoff = System.currentTimeMillis() - (long) ttlHours * 3_600_000L;
+        int removed = 0;
+        Iterator<Map.Entry<String, PendingApproval>> it = byUuid.entrySet().iterator();
+        while (it.hasNext()) {
+            PendingApproval entry = it.next().getValue();
+            if (entry.createdEpochMillis() > 0 && entry.createdEpochMillis() < cutoff) {
+                it.remove();
+                removed++;
+            }
+        }
+        if (removed > 0) {
+            save();
+        }
+        return removed;
+    }
+
     public synchronized Optional<PendingApproval> byUuid(String uuid) {
         if (uuid == null || uuid.isEmpty()) return Optional.empty();
         return Optional.ofNullable(byUuid.get(uuid));

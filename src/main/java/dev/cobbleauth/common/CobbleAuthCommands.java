@@ -71,7 +71,18 @@ public final class CobbleAuthCommands {
                                                 .then(literal("confirm").executes(ctx -> myDevicesRevoke(
                                                         ctx.getSource(),
                                                         IntegerArgumentType.getInteger(ctx, "index"),
-                                                        true))))))
+                                                        true)))))
+                                .then(literal("recovery")
+                                        .executes(ctx -> myDevicesRecovery(ctx.getSource()))))
+                        .then(literal("recover")
+                                .requires(hasPermission(LEVEL_OWNERS))
+                                .then(argument("name", StringArgumentType.word())
+                                        .suggests(ACCOUNT_SUGGESTIONS)
+                                        .then(argument("code", StringArgumentType.word())
+                                                .executes(ctx -> recoverAccount(
+                                                        ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "name"),
+                                                        StringArgumentType.getString(ctx, "code"))))))
                         .then(literal("authorize")
                                 .requires(hasPermission(LEVEL_OWNERS))
                                 .then(argument("name", StringArgumentType.word())
@@ -222,6 +233,41 @@ public final class CobbleAuthCommands {
                                                         ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "name"),
                                                         StringArgumentType.getString(ctx, "newName"))))))
+                        .then(literal("merge")
+                                .requires(hasPermission(LEVEL_OWNERS))
+                                .then(argument("source", StringArgumentType.word())
+                                        .suggests(ACCOUNT_SUGGESTIONS)
+                                        .then(argument("target", StringArgumentType.word())
+                                                .suggests(ACCOUNT_SUGGESTIONS)
+                                                .executes(ctx -> mergeAccounts(
+                                                        ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "source"),
+                                                        StringArgumentType.getString(ctx, "target"),
+                                                        false))
+                                                .then(literal("confirm")
+                                                        .executes(ctx -> mergeAccounts(
+                                                                ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "source"),
+                                                                StringArgumentType.getString(ctx, "target"),
+                                                                true))))))
+                        .then(literal("prune")
+                                .requires(hasPermission(LEVEL_OWNERS))
+                                .then(argument("days", IntegerArgumentType.integer(1, 3650))
+                                        .executes(ctx -> pruneAccounts(
+                                                ctx.getSource(),
+                                                IntegerArgumentType.getInteger(ctx, "days"),
+                                                false))
+                                        .then(literal("confirm")
+                                                .executes(ctx -> pruneAccounts(
+                                                        ctx.getSource(),
+                                                        IntegerArgumentType.getInteger(ctx, "days"),
+                                                        true)))))
+                        .then(literal("lookup")
+                                .requires(hasPermission(LEVEL_OWNERS))
+                                .then(argument("query", StringArgumentType.greedyString())
+                                        .executes(ctx -> lookup(
+                                                ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "query")))))
                         .then(literal("devices")
                                 .requires(hasPermission(LEVEL_OWNERS))
                                 .then(argument("name", StringArgumentType.word())
@@ -362,26 +408,31 @@ public final class CobbleAuthCommands {
                             + "  /cobbleauth help\n"
                             + "  /cobbleauth mydevices\n"
                             + "  /cobbleauth mydevices label <index> <label>\n"
-                            + "  /cobbleauth mydevices revoke <index> [confirm]"),
+                            + "  /cobbleauth mydevices revoke <index> [confirm]\n"
+                            + "  /cobbleauth mydevices recovery"),
                     false);
             return 1;
         }
         source.sendSuccess(() -> Component.literal(
                 "[CobbleAuth] Commands:\n"
                         + "  /cobbleauth help\n"
-                        + "  /cobbleauth mydevices [label <index> <label> | revoke <index> [confirm]]\n"
+                        + "  /cobbleauth mydevices [label <index> <label> | revoke <index> [confirm] | recovery]\n"
+                        + "  /cobbleauth recover <name> <code>\n"
                         + "  /cobbleauth fingerprint [host[:port]]\n"
                         + "  /cobbleauth authorize <name> [key|premium]\n"
                         + "  /cobbleauth unauthorize <name>\n"
                         + "  /cobbleauth reset <name>\n"
                         + "  /cobbleauth list\n"
                         + "  /cobbleauth info <name|uuid>\n"
+                        + "  /cobbleauth lookup <ip|subnet|name>\n"
                         + "  /cobbleauth compat\n"
                         + "  /cobbleauth pending\n"
                         + "  /cobbleauth approve <name|uuid>\n"
                         + "  /cobbleauth deny <name|uuid>\n"
                         + "  /cobbleauth reclaim <name> [mojangUuid] [move <newName>|wipe] [confirm]\n"
                         + "  /cobbleauth rename <name> <newName>\n"
+                        + "  /cobbleauth merge <source> <target> [confirm]\n"
+                        + "  /cobbleauth prune <days> [confirm]\n"
                         + "  /cobbleauth devices <name> [label <index> <label> | allow-enroll]\n"
                         + "  /cobbleauth revoke <name> <index>\n"
                         + "  /cobbleauth revoke-all <name>\n"
@@ -435,6 +486,15 @@ public final class CobbleAuthCommands {
             }
             if (!account.aliases.isEmpty()) {
                 out.append("\n  aliases=").append(String.join(",", account.aliases));
+            }
+            if (account.createdEpochMillis > 0) {
+                out.append("\n  created=").append(formatEpoch(account.createdEpochMillis));
+            }
+            if (account.lastLoginEpochMillis > 0) {
+                out.append("\n  lastLogin=").append(formatEpoch(account.lastLoginEpochMillis));
+            }
+            if (!account.recoveryHashes.isEmpty()) {
+                out.append("\n  recoveryCodesRemaining=").append(account.recoveryHashes.size());
             }
             List<Accounts.DeviceInfo> devs = CobbleAuth.accounts().devices(account);
             out.append("\n  devices (").append(devs.size()).append("):");
@@ -777,6 +837,281 @@ public final class CobbleAuthCommands {
         }
     }
 
+    private static int myDevicesRecovery(CommandSourceStack source) {
+        ServerPlayer player;
+        try {
+            player = source.getPlayerOrException();
+        } catch (Exception e) {
+            source.sendFailure(Component.literal("[CobbleAuth] This command must be run by a player."));
+            return 0;
+        }
+        Accounts.Account account = findPlayerAccount(player);
+        if (account == null) {
+            source.sendFailure(Component.literal("[CobbleAuth] No CobbleAuth account bound to your player."));
+            return 0;
+        }
+        if (account.mode != Accounts.Mode.KEY) {
+            source.sendFailure(Component.literal(
+                    "[CobbleAuth] Recovery codes are only for KEY accounts (mode=" + account.mode + ")."));
+            return 0;
+        }
+        try {
+            List<String> codes = CobbleAuth.accounts().generateRecoveryCodes(account, 5);
+            CobbleAuth.audit().record("generate_recovery_codes", player.getScoreboardName(), account.name,
+                    "count=" + codes.size());
+            MutableComponent out = Component.literal(
+                    "[CobbleAuth] Generated " + codes.size()
+                            + " one-time recovery codes (any previous codes were replaced).\n"
+                            + "Save these offline! Give one to an operator with /cobbleauth recover "
+                            + account.name + " <code> if you ever lose all devices:");
+            for (int i = 0; i < codes.size(); i++) {
+                out.append("\n  " + (i + 1) + ". ").append(copyChip(codes.get(i)));
+            }
+            source.sendSuccess(() -> out, false);
+            return codes.size();
+        } catch (IOException | IllegalArgumentException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed to generate recovery codes", e);
+            source.sendFailure(Component.literal("[CobbleAuth] Failed to generate recovery codes."));
+            return 0;
+        }
+    }
+
+    private static int recoverAccount(CommandSourceStack source, String name, String code) {
+        Accounts.Account account = CobbleAuth.accounts().byName(name).orElse(null);
+        if (account == null) {
+            source.sendFailure(Component.literal("[CobbleAuth] Unknown account: " + name));
+            return 0;
+        }
+        if (account.mode != Accounts.Mode.KEY) {
+            source.sendFailure(Component.literal(
+                    "[CobbleAuth] Account " + account.name + " is mode " + account.mode + ", not KEY."));
+            return 0;
+        }
+        try {
+            if (!CobbleAuth.accounts().consumeRecoveryCode(account, code)) {
+                CobbleAuth.audit().record("recovery_code_failed", source.getTextName(), account.name,
+                        "id=" + account.internalId);
+                source.sendFailure(Component.literal("[CobbleAuth] Invalid or already-used recovery code."));
+                return 0;
+            }
+            CobbleAuth.audit().record("recovery_code_used", source.getTextName(), account.name,
+                    "remaining=" + account.recoveryHashes.size());
+            source.sendSuccess(() -> Component.literal(
+                    "[CobbleAuth] Recovery code verified for " + account.name
+                            + ". One-shot next-device enrollment is now enabled ("
+                            + account.recoveryHashes.size() + " code(s) remaining)."),
+                    true);
+            return 1;
+        } catch (IOException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed recovery verification for " + name, e);
+            source.sendFailure(Component.literal("[CobbleAuth] Recovery failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int pruneAccounts(CommandSourceStack source, int days, boolean confirm) {
+        long cutoff = System.currentTimeMillis() - (long) days * 86_400_000L;
+        List<Accounts.Account> candidates = CobbleAuth.accounts().findInactiveKeyAccounts(cutoff);
+        if (candidates.isEmpty()) {
+            source.sendSuccess(() -> Component.literal(
+                    "[CobbleAuth] No inactive KEY accounts older than " + days + " day(s)."), false);
+            return 0;
+        }
+        if (!confirm) {
+            MutableComponent out = Component.literal(
+                    "[CobbleAuth] Dry-run: found " + candidates.size()
+                            + " inactive KEY account(s) (no activity for >= " + days + " days):");
+            int previewCount = Math.min(15, candidates.size());
+            for (int i = 0; i < previewCount; i++) {
+                Accounts.Account a = candidates.get(i);
+                out.append("\n  " + a.name + " (keys=" + a.publicKeys.size() + ", last="
+                        + formatEpoch(CobbleAuth.accounts().lastActivityEpochMillis(a)) + ")");
+            }
+            if (candidates.size() > previewCount) {
+                out.append("\n  ... and " + (candidates.size() - previewCount) + " more.");
+            }
+            out.append("\nRun with 'confirm': ")
+                    .append(suggestAction("[Confirm Prune]", "/cobbleauth prune " + days + " confirm",
+                            "Remove " + candidates.size() + " inactive KEY account(s)", ChatFormatting.RED));
+            source.sendFailure(out);
+            return candidates.size();
+        }
+        int deleted = 0;
+        try {
+            for (Accounts.Account a : candidates) {
+                disconnectIfOnline(source, a, Messages.kick("unknown_key"));
+                syncWhitelistRemove(source, a);
+                if (CobbleAuth.accounts().delete(a)) {
+                    deleted++;
+                }
+            }
+            CobbleAuth.audit().record("prune_accounts", source.getTextName(), "prune",
+                    "days=" + days + " deleted=" + deleted);
+            int finalDeleted = deleted;
+            source.sendSuccess(() -> Component.literal(
+                    "[CobbleAuth] Pruned " + finalDeleted + " inactive KEY account(s) older than " + days + " day(s)."),
+                    true);
+            return deleted;
+        } catch (IOException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed pruning accounts", e);
+            source.sendFailure(Component.literal("[CobbleAuth] Prune failed after " + deleted + " deletion(s): "
+                    + e.getMessage()));
+            return deleted;
+        }
+    }
+
+    private static int mergeAccounts(
+            CommandSourceStack source, String sourceName, String targetName, boolean confirm) {
+        Accounts.Account src = CobbleAuth.accounts().byCurrentName(sourceName).orElse(null);
+        if (src == null) {
+            source.sendFailure(Component.literal("[CobbleAuth] Unknown source account: " + sourceName));
+            return 0;
+        }
+        Accounts.Account dst = CobbleAuth.accounts().byCurrentName(targetName).orElse(null);
+        if (dst == null) {
+            source.sendFailure(Component.literal("[CobbleAuth] Unknown target account: " + targetName));
+            return 0;
+        }
+        if (src.internalId.equals(dst.internalId)) {
+            source.sendFailure(Component.literal("[CobbleAuth] Source and target are the same account."));
+            return 0;
+        }
+        if (src.mode != Accounts.Mode.KEY || dst.mode != Accounts.Mode.KEY) {
+            source.sendFailure(Component.literal("[CobbleAuth] Both source and target must be KEY accounts."));
+            return 0;
+        }
+        if (!confirm) {
+            String cmd = "/cobbleauth merge " + src.name + " " + dst.name + " confirm";
+            MutableComponent preview = Component.literal(
+                    "[CobbleAuth] Merging KEY '" + src.name + "' (" + src.publicKeys.size()
+                            + " key(s), uuid=" + src.profileUuid + ") -> '" + dst.name
+                            + "' (uuid=" + dst.profileUuid + ") moves its keys/aliases and removes '"
+                            + src.name + "'. Run with 'confirm': ")
+                    .append(suggestAction("[Confirm Merge]", cmd, "Confirm merging accounts", ChatFormatting.GOLD));
+            source.sendFailure(preview);
+            return 0;
+        }
+        String removedName = src.name;
+        String removedId = src.internalId;
+        try {
+            syncWhitelistRemove(source, src);
+            disconnectIfOnline(source, src, Messages.format(
+                    "Your account '" + removedName + "' was merged into '" + dst.name + "'.\n"
+                            + "Solution:\nChange your launcher username to '" + dst.name + "' to rejoin."));
+            int moved = CobbleAuth.accounts().mergeKeyAccounts(src, dst);
+            CobbleAuth.audit().record("account_merge", source.getTextName(), dst.name,
+                    "source=" + removedName + " sourceId=" + removedId + " movedKeys=" + moved);
+            source.sendSuccess(() -> Component.literal(
+                    "[CobbleAuth] Merged '" + removedName + "' into '" + dst.name + "' ("
+                            + moved + " new key(s) moved; target now has " + dst.publicKeys.size() + " key(s))."),
+                    true);
+            return 1;
+        } catch (IOException | IllegalArgumentException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed merging accounts", e);
+            source.sendFailure(Component.literal("[CobbleAuth] Merge failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int lookup(CommandSourceStack source, String rawQuery) {
+        String q = rawQuery == null ? "" : rawQuery.trim();
+        if (q.isEmpty()) {
+            source.sendFailure(Component.literal("[CobbleAuth] Usage: /cobbleauth lookup <ip|subnet|name>"));
+            return 0;
+        }
+        String needle = q.toLowerCase(Locale.ROOT);
+        List<String> matchedAccounts = new ArrayList<>();
+        for (Accounts.Account acc : CobbleAuth.accounts().all()) {
+            boolean match = acc.name.toLowerCase(Locale.ROOT).contains(needle)
+                    || acc.profileUuid.toLowerCase(Locale.ROOT).equals(needle);
+            if (!match) {
+                for (String alias : acc.aliases) {
+                    if (alias.toLowerCase(Locale.ROOT).contains(needle)) {
+                        match = true;
+                        break;
+                    }
+                }
+            }
+            List<String> devMatches = new ArrayList<>();
+            for (Accounts.DeviceInfo dev : CobbleAuth.accounts().devices(acc)) {
+                String ip = dev.lastIp == null ? "" : dev.lastIp;
+                if (ipMatchesQuery(ip, q)) {
+                    match = true;
+                    devMatches.add(dev.fingerprint + "@" + ip);
+                }
+            }
+            if (match) {
+                matchedAccounts.add(acc.name + " [" + acc.mode + ", id=" + acc.internalId + "]"
+                        + (acc.aliases.isEmpty() ? "" : " aliases=" + String.join(",", acc.aliases))
+                        + (devMatches.isEmpty() ? "" : " devs=" + String.join(",", devMatches)));
+            }
+        }
+
+        List<String> matchedPending = new ArrayList<>();
+        for (PendingApprovals.PendingApproval p : CobbleAuth.pendingApprovals().all()) {
+            if (p.name().toLowerCase(Locale.ROOT).contains(needle)
+                    || ipMatchesQuery(p.ip(), q)
+                    || p.uuid().equalsIgnoreCase(q)) {
+                matchedPending.add(p.name() + " [" + p.mode() + (p.reclaim() ? ",RECLAIM" : "") + "] ip=" + p.ip());
+            }
+        }
+
+        List<String> auditHits = CobbleAuth.audit().tail(10, q);
+        if (matchedAccounts.isEmpty() && matchedPending.isEmpty() && auditHits.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("[CobbleAuth] No matches found for '" + q + "'."), false);
+            return 0;
+        }
+
+        StringBuilder out = new StringBuilder("[CobbleAuth] Lookup for '").append(q).append("':");
+        if (!matchedAccounts.isEmpty()) {
+            out.append("\n  Accounts (").append(matchedAccounts.size()).append("):");
+            for (String m : matchedAccounts) {
+                out.append("\n    ").append(m);
+            }
+        }
+        if (!matchedPending.isEmpty()) {
+            out.append("\n  Pending (").append(matchedPending.size()).append("):");
+            for (String p : matchedPending) {
+                out.append("\n    ").append(p);
+            }
+        }
+        if (!auditHits.isEmpty()) {
+            out.append("\n  Recent audit hits (").append(auditHits.size()).append("):");
+            for (String line : auditHits) {
+                out.append("\n    ").append(line);
+            }
+        }
+        source.sendSuccess(() -> Component.literal(out.toString()), false);
+        return matchedAccounts.size() + matchedPending.size() + auditHits.size();
+    }
+
+    private static boolean ipMatchesQuery(String ip, String query) {
+        if (ip == null || ip.isEmpty() || query == null || query.isEmpty()) {
+            return false;
+        }
+        String q = query.trim();
+        if (ip.equalsIgnoreCase(q)) {
+            return true;
+        }
+        if (q.endsWith(".0/24")) {
+            String prefix = q.substring(0, q.length() - "0/24".length());
+            return ip.startsWith(prefix);
+        }
+        if (q.endsWith("/24") || q.endsWith("/48")) {
+            int slash = q.indexOf('/');
+            String base = q.substring(0, slash);
+            int dot = base.lastIndexOf('.');
+            if (dot > 0) {
+                return ip.startsWith(base.substring(0, dot + 1));
+            }
+            int colon = base.lastIndexOf(':');
+            if (colon > 0) {
+                return ip.toLowerCase(Locale.ROOT).startsWith(base.substring(0, colon + 1).toLowerCase(Locale.ROOT));
+            }
+        }
+        return ip.contains(q);
+    }
+
     private static int myDevicesRevoke(CommandSourceStack source, int index, boolean confirm) {
         ServerPlayer player;
         try {
@@ -839,6 +1174,11 @@ public final class CobbleAuthCommands {
     }
 
     private static int pending(CommandSourceStack source) {
+        try {
+            CobbleAuth.pendingApprovals().pruneExpired(CobbleAuth.pendingTtlHours());
+        } catch (IOException ignored) {
+            // Non-fatal; stale items still filtered on next save.
+        }
         var pending = CobbleAuth.pendingApprovals().all();
         if (pending.isEmpty()) {
             source.sendSuccess(() -> Component.literal("[CobbleAuth] No pending approvals."), false);

@@ -1,6 +1,8 @@
 package dev.cobbleauth.common;
 
 import java.io.IOException;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -386,6 +388,134 @@ public final class ClientKeystore {
         StorageFiles.writeAtomic(keyFile, reEncrypted.getBytes(StandardCharsets.UTF_8), true);
         privateKey = decoded;
         encryptedKeyMaterial = reEncrypted;
+        locked = false;
+    }
+
+    public static synchronized Path baseConfigDirectory() {
+        return baseConfigDirectory;
+    }
+
+    /** Generates a fresh client Ed25519 keypair and persists it using the active protection mode. */
+    public static synchronized String rotateKeyPair(char[] localPassphrase)
+            throws IOException, GeneralSecurityException {
+        if (keyFile == null || publicFile == null) {
+            throw new IllegalStateException("Client keystore not initialized");
+        }
+        KeyPair pair = Crypto.generateKeyPair();
+        persistImportedKeyPair(pair.getPrivate(), Crypto.encode(pair.getPublic()), localPassphrase);
+        return publicKeyFingerprint();
+    }
+
+    /** Exports an encrypted backup bundle containing the device keypair and pinned servers. */
+    public static synchronized Path exportEncryptedBundle(Path targetFile, char[] bundlePassphrase)
+            throws IOException, GeneralSecurityException {
+        if (locked || privateKey == null || encodedPublicKey == null) {
+            throw new IllegalStateException("Unlock client keystore before exporting a bundle");
+        }
+        if (bundlePassphrase == null || bundlePassphrase.length == 0) {
+            throw new GeneralSecurityException("Passphrase must not be empty");
+        }
+        Properties props = new Properties();
+        props.setProperty("bundle.version", "1");
+        props.setProperty("clientKey", Crypto.encode(privateKey));
+        props.setProperty("clientPub", encodedPublicKey);
+        if (pins != null) {
+            for (String key : pins.stringPropertyNames()) {
+                String value = pins.getProperty(key);
+                if (value != null && !value.isBlank()) {
+                    props.setProperty("pin." + key, value.trim());
+                }
+            }
+        }
+        StringWriter writer = new StringWriter();
+        props.store(writer, "CobbleAuth encrypted device transfer bundle");
+        String encrypted = KeystoreCrypto.encrypt(writer.toString(), bundlePassphrase);
+        StorageFiles.writeAtomic(targetFile, encrypted.getBytes(StandardCharsets.UTF_8), true);
+        return targetFile;
+    }
+
+    /** Imports an encrypted device transfer bundle, restoring its keypair and merging server pins. */
+    public static synchronized int importEncryptedBundle(
+            Path bundleFile, char[] bundlePassphrase, char[] localKeyPassphrase)
+            throws IOException, GeneralSecurityException {
+        if (keyFile == null || publicFile == null || baseConfigDirectory == null) {
+            throw new IllegalStateException("Client keystore not initialized");
+        }
+        if (bundlePassphrase == null || bundlePassphrase.length == 0) {
+            throw new GeneralSecurityException("Bundle passphrase is required");
+        }
+        String raw = Files.readString(bundleFile, StandardCharsets.UTF_8).trim();
+        String decrypted = KeystoreCrypto.decrypt(raw, bundlePassphrase);
+        Properties props = new Properties();
+        props.load(new StringReader(decrypted));
+
+        String encodedPriv = props.getProperty("clientKey", "").trim();
+        String encodedPub = props.getProperty("clientPub", "").trim();
+        if (encodedPriv.isEmpty() || encodedPub.isEmpty()) {
+            throw new GeneralSecurityException("Bundle is missing client key material");
+        }
+        PrivateKey restoredPrivate = Crypto.decodePrivateKey(encodedPriv);
+        Crypto.decodePublicKey(encodedPub);
+        persistImportedKeyPair(restoredPrivate, encodedPub, localKeyPassphrase);
+
+        int importedPins = 0;
+        if (pins == null) {
+            pins = new Properties();
+        }
+        for (String name : props.stringPropertyNames()) {
+            if (name.startsWith("pin.")) {
+                String hostKey = name.substring("pin.".length());
+                String fp = props.getProperty(name, "").trim().toLowerCase(java.util.Locale.ROOT);
+                if (!hostKey.isEmpty() && InvitePin.isValidFingerprint(fp)) {
+                    pins.setProperty(hostKey, fp);
+                    importedPins++;
+                }
+            }
+        }
+        savePins();
+        return importedPins;
+    }
+
+    private static void persistImportedKeyPair(
+            PrivateKey nextPrivate, String nextPublicEncoded, char[] localPassphrase)
+            throws IOException, GeneralSecurityException {
+        String encodedPriv = Crypto.encode(nextPrivate);
+        String stored = encodedPriv;
+        boolean nextEncrypted = false;
+        boolean nextOsKeyring = false;
+        String nextEncryptedMaterial = null;
+
+        char[] effectivePass = (localPassphrase != null && localPassphrase.length > 0)
+                ? localPassphrase
+                : passphrase();
+        ClientConfig.KeystoreMode mode = ClientConfig.values().keystoreMode();
+        boolean allowKeyring = mode == ClientConfig.KeystoreMode.AUTO
+                || mode == ClientConfig.KeystoreMode.OS_KEYRING;
+
+        if (effectivePass != null && effectivePass.length > 0) {
+            stored = KeystoreCrypto.encrypt(encodedPriv, effectivePass);
+            nextEncrypted = true;
+            nextEncryptedMaterial = stored;
+            if (osKeyringBacked && baseConfigDirectory != null) {
+                OsKeyring.deleteSecret(baseConfigDirectory);
+            }
+        } else if (allowKeyring && keyringDetection.available() && baseConfigDirectory != null) {
+            Optional<String> existingSecret = OsKeyring.loadSecret(baseConfigDirectory);
+            String secret = existingSecret.orElseGet(ClientKeystore::generateKeyringSecret);
+            if (existingSecret.isPresent() || OsKeyring.storeSecret(baseConfigDirectory, secret)) {
+                stored = KeystoreCrypto.encrypt(encodedPriv, secret.toCharArray());
+                nextEncrypted = true;
+                nextOsKeyring = true;
+                nextEncryptedMaterial = stored;
+            }
+        }
+        StorageFiles.writeAtomic(keyFile, stored.getBytes(StandardCharsets.UTF_8), true);
+        StorageFiles.writeAtomic(publicFile, nextPublicEncoded.getBytes(StandardCharsets.UTF_8), false);
+        privateKey = nextPrivate;
+        encodedPublicKey = nextPublicEncoded;
+        encryptedOnDisk = nextEncrypted;
+        osKeyringBacked = nextOsKeyring;
+        encryptedKeyMaterial = nextEncryptedMaterial;
         locked = false;
     }
 

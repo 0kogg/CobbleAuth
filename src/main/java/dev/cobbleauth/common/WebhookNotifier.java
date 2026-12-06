@@ -27,6 +27,7 @@ public final class WebhookNotifier {
     private volatile String webhookUrl = "";
     private volatile Set<String> enabledEvents = Set.of("bruteforce", "pending", "enroll");
     private volatile boolean includeIp = false;
+    private volatile String format = "text";
     private volatile Transport sender = new HttpTransport();
 
     private final Map<String, Instant> lastBurstAlertByKey = new ConcurrentHashMap<>();
@@ -63,8 +64,14 @@ public final class WebhookNotifier {
     }
 
     public void configure(String url, String rawEvents, boolean includeIp) {
+        configure(url, rawEvents, includeIp, "text");
+    }
+
+    public void configure(String url, String rawEvents, boolean includeIp, String format) {
         this.webhookUrl = url == null ? "" : url.trim();
         this.includeIp = includeIp;
+        String cleanFmt = format == null ? "text" : format.trim().toLowerCase(Locale.ROOT);
+        this.format = ("discord".equals(cleanFmt) || "auto".equals(cleanFmt)) ? cleanFmt : "text";
         if (rawEvents == null || rawEvents.isBlank()) {
             this.enabledEvents = Set.of();
         } else {
@@ -158,7 +165,7 @@ public final class WebhookNotifier {
         } catch (IllegalArgumentException e) {
             return;
         }
-        String payload = buildPayload(eventType, content);
+        String payload = buildPayload(eventType, content, useDiscordEmbed(uri));
         executor.execute(() -> {
             try {
                 sender.postJson(uri, payload);
@@ -169,10 +176,39 @@ public final class WebhookNotifier {
         });
     }
 
+    private boolean useDiscordEmbed(URI uri) {
+        if ("discord".equals(format)) {
+            return true;
+        }
+        if ("auto".equals(format) && uri.getHost() != null) {
+            String host = uri.getHost().toLowerCase(Locale.ROOT);
+            return host.endsWith("discord.com") || host.endsWith("discordapp.com");
+        }
+        return false;
+    }
+
     static String buildPayload(String eventType, String content) {
-        return "{\"content\":" + jsonString(content)
-                + ",\"event\":" + jsonString(eventType)
-                + ",\"source\":\"cobbleauth\"}";
+        return buildPayload(eventType, content, false);
+    }
+
+    static String buildPayload(String eventType, String content, boolean discordEmbed) {
+        if (!discordEmbed) {
+            return "{\"content\":" + jsonString(content)
+                    + ",\"event\":" + jsonString(eventType)
+                    + ",\"source\":\"cobbleauth\"}";
+        }
+        int color = switch (eventType == null ? "" : eventType.toLowerCase(Locale.ROOT)) {
+            case "bruteforce" -> 15548997; // red
+            case "pending" -> 16761035;    // amber
+            case "geoip" -> 15105570;      // orange
+            default -> 3853816;            // cyan
+        };
+        String title = "CobbleAuth · " + (eventType == null ? "event" : eventType.toUpperCase(Locale.ROOT));
+        return "{\"embeds\":[{\"title\":" + jsonString(title)
+                + ",\"description\":" + jsonString(content)
+                + ",\"color\":" + color
+                + ",\"timestamp\":" + jsonString(Instant.now().toString())
+                + "}]}";
     }
 
     private static String safe(String v) {

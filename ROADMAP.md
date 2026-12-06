@@ -109,22 +109,23 @@ architecture specification, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the wire pr
 
 ---
 
-## Future Roadmaps (Post-v1.0.0)
+## Completed Roadmaps (Included in `v1.0.0`)
 
-### Phase 7 (`v1.1.0`) — Player Recovery, Client Polish & Cleanup
+### Phase 7 — Player Recovery, Client Polish & Cleanup (Completed)
 
-- [ ] **One-time recovery & PC-transfer bundles:** Let players generate one-time backup recovery codes (`/cobbleauth mydevices recovery`) or export/import an encrypted device key bundle from the client UI when switching PCs without needing op intervention.
-- [ ] **In-game pinned servers manager:** View, inspect, rename, and remove entries in `servers.properties`, plus copy/rotate your device public-key fingerprint directly inside the client config UI.
-- [ ] **Stale account pruning & pending TTL:** Add `/cobbleauth prune <days>` (dry-run preview + `confirm`) to clean up inactive one-time auto-enrolled `KEY` accounts, plus configurable TTL expiration for stale entries in `pending.properties`.
-- [ ] **Community localizations:** Ship built-in translations under `assets/cobbleauth/lang/` (e.g., `es_es`, `pt_br`, `vi_vn`, `id_id`, `ru_ru`) so `Solution:` disconnect screens render natively for international unmodded players.
+- [x] **One-time recovery & PC-transfer bundles:** Added single-use hashed recovery codes (`/cobbleauth mydevices recovery` + `/cobbleauth recover <name> <code>` enabling `allowNextDeviceEnroll`), plus PBKDF2 + AES-GCM encrypted client device bundle export/import (`ClientKeystore.exportEncryptedBundle` / `importEncryptedBundle`) and keypair rotation in `CobbleAuthBundleScreen`.
+- [x] **In-game pinned servers manager:** Upgraded `CobbleAuthClientScreen` (`Device & Key`, `Pins` with copy/unpin/invite-save, `Client Config`, and `Transfer / Rotate`) plus 128-bit (`32`-hex) fingerprints across `Crypto`, `InvitePin`, and `servers.properties`.
+- [x] **Stale account pruning & pending TTL:** Added `createdAt` / `lastLoginAt` tracking in `Accounts`, `/cobbleauth prune <days> [confirm]`, and automatic `pending_ttl_hours=168` expiration in `PendingApprovals`.
+- [x] **Community localizations:** Shipped built-in translations for `en_us`, `es_es`, `pt_br`, `vi_vn`, `id_id`, and `ru_ru` with `Solution:` disconnect styling.
 
-### Phase 8 (`v1.2.0`) — Moderation, Policy & Observability
+### Phase 8 — Moderation, Policy & Observability (Completed)
 
-- [ ] **Optional minimum client version gate:** Configurable `min_client_version` policy with clear upgrade instructions when outdated modded clients connect.
-- [ ] **Operator IP / subnet investigation:** `/cobbleauth lookup <ip|subnet>` (and alias/history cross-referencing in `/cobbleauth info`) to trace coordinated auto-enroll spam or alt accounts during moderation.
-- [ ] **Interactive webhook formatting & approvals:** Richer configurable webhook templates (Discord embeds, reclaim/move alerts, optional moderation deep-links) and an account-merge helper for ops.
+- [x] **Optional minimum client version gate:** Added `min_client_version` in `CobbleAuthConfig` + enforcement in `ServerHandshakeLogic` (`client_outdated` kick screen).
+- [x] **Operator IP / subnet investigation:** Added `/cobbleauth lookup <ip|subnet|name>` across accounts/aliases/devices/pending/audit logs, plus aliases/timestamps/recovery count in `/cobbleauth info`.
+- [x] **Interactive webhook formatting & account merge:** Added `webhook_format=text|discord|auto` (Discord embed payloads in `WebhookNotifier`) and `/cobbleauth merge <source> <target> [confirm]`.
 
-### Phase 9 (`v2.0.0`) — Proxy Forwarding & Hardware Identity
+### Phase 9 — Proxy Forwarding & Hardware Identity Foundation (Completed Core / Optional External Plugins)
 
-- [ ] **Velocity & BungeeCord companion adapter:** Authenticate Ed25519 keys, Mojang sessions, and Floodgate identities at the proxy edge and forward signed `internalId` + `profileUuid` context to backend Fabric/NeoForge servers (removing the v1.0 single-server direct-connection constraint).
-- [ ] **Optional hardware/FIDO2 passkey keystore provider:** Hardware-backed signing keys on desktop platforms where available, alongside optional companion helper bridges (permissions/claims/skins mods).
+- [x] **Signed proxy forwarding envelope (`cobbleauth-proxy-v1`):** Implemented `ProxyForwarding` (`signEnvelope`, `encodeEnvelope`, `decodeEnvelope`, `verifyEnvelope`) with `proxy_forwarding=off|verify`, `proxy_public_key`, and `proxy_max_skew_seconds` in core (`docs/PROTOCOL.md`).
+- [x] **Hardware / PKCS#11 keystore provider hook:** Implemented `HardwareKeySupport` (`SunPKCS11` detection, provider configuration, and token key loader).
+- [ ] **External standalone proxy companion jars (optional future companion repo):** Standalone Velocity / BungeeCord proxy plugins that emit `cobbleauth-proxy-v1` envelopes live outside this Fabric/NeoForge Stonecutter mod repository.

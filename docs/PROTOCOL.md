@@ -69,8 +69,8 @@ Minecraft `FriendlyByteBuf` framing (`HandshakeWire`).
 - With transport key:
   `cobbleauth-challenge-v1|<serverId>|<serverFingerprint>|<nonce>|<timestamp>|<serverX25519Public>`
 
-Where `<serverFingerprint>` is the lowercase hex encoding of the first 8 bytes of
-`SHA-256(serverPublicKey.getEncoded())` (16 hex characters).
+Where `<serverFingerprint>` is the lowercase hex encoding of the first 16 bytes (128 bits) of
+`SHA-256(serverPublicKey.getEncoded())` (32 hex characters).
 
 ### 3.2 `cobbleauth:challenge` response — Proof (Client → Server)
 
@@ -119,8 +119,8 @@ When both server and client exchange ephemeral X25519 keys and `result.transport
 
 ## 5. Server Pin Formats
 
-- Invite URI: `cobbleauth://pin?host=<host[:port]>&fp=<16hex>`
-- Server list address fragment: `<host[:port]>#cobbleauth=<16hex>`
+- Invite URI: `cobbleauth://pin?host=<host[:port]>&fp=<32hex>`
+- Server list address fragment: `<host[:port]>#cobbleauth=<32hex>`
 - Legacy `endoauth://pin?...` and `#endoauth=` strings remain accepted when parsing.
 - Pin storage keys in `servers.properties` use normalized `<lowercase-host>:<port>` (default port
   `25565`; bracketed `[ipv6]:port` for IPv6), falling back to resolved remote socket `host:port`
@@ -129,7 +129,21 @@ When both server and client exchange ephemeral X25519 keys and `result.transport
 ## 6. Stable Machine-Readable Reason Codes
 
 `ok`, `not_whitelisted`, `unknown_key`, `requires_mod`, `rate_limited`, `name_taken`,
-`name_reserved`, `premium_reserved`, `max_devices_reached`, `max_sessions_reached`,
-`session_active`, `session_replaced`, `login_timeout`, `invalid_mode`, `premium_pending`,
-`reclaim_pending`, `floodgate_pending`, `floodgate_only`, `replay`, `challenge_mismatch`,
-`bad_signature`, `invalid_key`, `malformed_proof`, `internal_error`.
+`name_reserved`, `premium_reserved`, `premium_unverified`, `max_devices_reached`,
+`max_sessions_reached`, `session_active`, `session_replaced`, `login_timeout`,
+`invalid_mode`, `premium_pending`, `reclaim_pending`, `floodgate_pending`,
+`floodgate_only`, `client_outdated`, `replay`, `challenge_mismatch`, `bad_signature`,
+`invalid_key`, `malformed_proof`, `internal_error`.
+
+## 7. Signed Proxy Forwarding Envelope (`cobbleauth-proxy-v1`)
+
+Backend servers with `proxy_forwarding=verify` verify Ed25519-signed forwarding envelopes produced
+by a companion proxy using `proxy_public_key`:
+
+- Fields (`varint` length-prefixed UTF-8 strings + `int64` timestamp + signed byte array):
+  `playerName`, `mode`, `profileUuid`, `internalId`, `clientIp`, `xuid`, `timestampSeconds`,
+  `nonce`, `signature`.
+- Transcript signed with proxy Ed25519 private key:
+  `"cobbleauth-proxy-v1|<playerName>|<mode>|<profileUuid>|<internalId>|<clientIp>|<xuid>|<timestampSeconds>|<nonce>"`.
+- Backends enforce clock skew (`proxy_max_skew_seconds`), Ed25519 signature validation, and
+  replay protection (`ReplayCache` keyed by `"proxy:" + nonce`).

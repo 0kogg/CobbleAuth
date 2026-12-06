@@ -284,6 +284,8 @@ public final class Verifier {
                     "Your Bedrock (Floodgate) account was verified, but you still need approval.\nSolution:\nAsk a server operator to approve you (/cobbleauth pending).");
             case "floodgate_only" -> Localization.get("cobbleauth.kick.floodgate_only",
                     "This username belongs to a Bedrock (Floodgate) account.\nSolution:\nJoin from Bedrock Edition, or rename your Java username in your launcher.");
+            case "client_outdated" -> Localization.get("cobbleauth.kick.client_outdated",
+                    "Your CobbleAuth client mod is outdated or hides its version.\nSolution:\nUpdate your CobbleAuth client mod and enable client version reporting, then rejoin.");
             case "replay", "challenge_mismatch", "bad_signature", "invalid_key", "malformed_proof" ->
                 Localization.get("cobbleauth.kick.auth_failed",
                         "Key authentication failed.\nSolution:\nRejoin to try again, and make sure your CobbleAuth client mod is up to date.");

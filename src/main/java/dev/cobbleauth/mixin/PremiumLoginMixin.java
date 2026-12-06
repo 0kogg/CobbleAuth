@@ -290,6 +290,7 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
                             "old=" + oldName);
                 }
                 checkGeoAnomaly(byUuid, ip);
+                CobbleAuth.accounts().touchLogin(byUuid, System.currentTimeMillis());
                 WhitelistSupport.syncOnLogin(this.server, profile, byUuid);
                 CobbleAuth.stats().recordAuthSuccess();
                 CobbleAuthApi.fireAuthSucceeded(new AuthSucceeded(
@@ -326,6 +327,7 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
                                 "old=" + oldName);
                     }
                     checkGeoAnomaly(byName, ip);
+                    CobbleAuth.accounts().touchLogin(byName, System.currentTimeMillis());
                     WhitelistSupport.syncOnLogin(this.server, profile, byName);
                     CobbleAuth.stats().recordAuthSuccess();
                     CobbleAuthApi.fireAuthSucceeded(new AuthSucceeded(

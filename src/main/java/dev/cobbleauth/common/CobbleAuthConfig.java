@@ -45,7 +45,13 @@ public final class CobbleAuthConfig {
             "webhook_url",
             "webhook_events",
             "webhook_include_ip",
-            "update_checker");
+            "webhook_format",
+            "update_checker",
+            "pending_ttl_hours",
+            "min_client_version",
+            "proxy_forwarding",
+            "proxy_public_key",
+            "proxy_max_skew_seconds");
 
     public record Values(
             boolean autoEnroll,
@@ -76,7 +82,13 @@ public final class CobbleAuthConfig {
             String webhookUrl,
             String webhookEvents,
             boolean webhookIncludeIp,
-            boolean updateChecker) {
+            String webhookFormat,
+            boolean updateChecker,
+            int pendingTtlHours,
+            String minClientVersion,
+            String proxyForwarding,
+            String proxyPublicKey,
+            int proxyMaxSkewSeconds) {
 
         public static Values defaults() {
             return new Values(
@@ -108,7 +120,13 @@ public final class CobbleAuthConfig {
                     "",
                     "bruteforce,pending,enroll",
                     false,
-                    true);
+                    "text",
+                    true,
+                    168,
+                    "",
+                    "off",
+                    "",
+                    30);
         }
     }
 
@@ -199,7 +217,13 @@ public final class CobbleAuthConfig {
                 props.getProperty("webhook_url", def.webhookUrl()).trim(),
                 props.getProperty("webhook_events", def.webhookEvents()).trim(),
                 parseBoolean(props, "webhook_include_ip", def.webhookIncludeIp(), log),
-                parseBoolean(props, "update_checker", def.updateChecker(), log));
+                parseEnumString(props, "webhook_format", def.webhookFormat(), Set.of("text", "discord", "auto"), log),
+                parseBoolean(props, "update_checker", def.updateChecker(), log),
+                parseIntInRange(props, "pending_ttl_hours", def.pendingTtlHours(), 0, 87600, log),
+                props.getProperty("min_client_version", def.minClientVersion()).trim(),
+                parseEnumString(props, "proxy_forwarding", def.proxyForwarding(), Set.of("off", "verify"), log),
+                props.getProperty("proxy_public_key", def.proxyPublicKey()).trim(),
+                parseIntInRange(props, "proxy_max_skew_seconds", def.proxyMaxSkewSeconds(), 5, 300, log));
     }
 
     private static Properties defaultProperties() {
@@ -233,8 +257,29 @@ public final class CobbleAuthConfig {
         defaults.setProperty("webhook_url", d.webhookUrl());
         defaults.setProperty("webhook_events", d.webhookEvents());
         defaults.setProperty("webhook_include_ip", Boolean.toString(d.webhookIncludeIp()));
+        defaults.setProperty("webhook_format", d.webhookFormat());
         defaults.setProperty("update_checker", Boolean.toString(d.updateChecker()));
+        defaults.setProperty("pending_ttl_hours", Integer.toString(d.pendingTtlHours()));
+        defaults.setProperty("min_client_version", d.minClientVersion());
+        defaults.setProperty("proxy_forwarding", d.proxyForwarding());
+        defaults.setProperty("proxy_public_key", d.proxyPublicKey());
+        defaults.setProperty("proxy_max_skew_seconds", Integer.toString(d.proxyMaxSkewSeconds()));
         return defaults;
+    }
+
+    private static String parseEnumString(
+            Properties props, String key, String defaultValue, Set<String> allowed, Consumer<String> log) {
+        String raw = props.getProperty(key);
+        if (raw == null || raw.isBlank()) {
+            return defaultValue;
+        }
+        String norm = raw.trim().toLowerCase(Locale.ROOT);
+        if (allowed.contains(norm)) {
+            return norm;
+        }
+        log.accept("[CobbleAuth] Invalid value for '" + key + "': '" + raw.trim()
+                + "' (expected " + String.join("|", allowed) + "); using default " + defaultValue + ".");
+        return defaultValue;
     }
 
     private static boolean parseBoolean(Properties props, String key, boolean defaultValue, Consumer<String> log) {

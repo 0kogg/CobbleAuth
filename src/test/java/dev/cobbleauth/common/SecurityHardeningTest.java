@@ -239,4 +239,73 @@ class SecurityHardeningTest {
         assertEquals(mojangUuid, reclaimedPremium.profileUuid);
         assertTrue(reclaimedPremium.publicKeys.isEmpty());
     }
+
+    @Test
+    void recoveryCodesPruningPendingTtlAndKeyAccountMergeWorkEndToEnd() throws Exception {
+        Path dir = tempDir.resolve("phase7-8");
+        CobbleAuth.init(dir);
+        Files.writeString(dir.resolve("cobbleauth.properties"),
+                "pending_ttl_hours=24\nproxy_forwarding=verify\nproxy_max_skew_seconds=15\n");
+        CobbleAuth.reloadConfig();
+        assertEquals(24, CobbleAuth.pendingTtlHours());
+        assertTrue(CobbleAuth.proxyForwardingEnabled());
+        assertEquals(15, CobbleAuth.proxyMaxSkewSeconds());
+
+        // Recovery codes: hashed storage, single-use, enables allowNextDeviceEnroll
+        Accounts.Account alice = CobbleAuth.accounts().create("Alice", Accounts.Mode.KEY, UUID.randomUUID().toString());
+        var kp1 = Crypto.generateKeyPair();
+        CobbleAuth.accounts().addKey(alice, Crypto.encode(kp1.getPublic()));
+        List<String> codes = CobbleAuth.accounts().generateRecoveryCodes(alice, 5);
+        assertEquals(5, codes.size());
+        assertEquals(5, alice.recoveryHashes.size());
+        assertFalse(alice.recoveryHashes.contains(codes.get(0)));
+
+        assertFalse(CobbleAuth.accounts().consumeRecoveryCode(alice, "WRONG-CODE-0000"));
+        assertTrue(CobbleAuth.accounts().consumeRecoveryCode(alice, codes.get(0).toLowerCase()));
+        assertTrue(alice.allowNextDeviceEnroll);
+        assertEquals(4, alice.recoveryHashes.size());
+        assertFalse(CobbleAuth.accounts().consumeRecoveryCode(alice, codes.get(0)));
+
+        // Merging source KEY account into target KEY account preserves keys & aliases
+        Accounts.Account alt = CobbleAuth.accounts().create("AliceAlt", Accounts.Mode.KEY, UUID.randomUUID().toString());
+        var kp2 = Crypto.generateKeyPair();
+        CobbleAuth.accounts().addKey(alt, Crypto.encode(kp2.getPublic()));
+        int moved = CobbleAuth.accounts().mergeKeyAccounts(alt, alice);
+        assertEquals(1, moved);
+        assertTrue(CobbleAuth.accounts().byCurrentName("AliceAlt").isEmpty());
+        assertTrue(alice.publicKeys.contains(Crypto.encode(kp2.getPublic())));
+        assertTrue(alice.aliases.contains("AliceAlt"));
+
+        // Stale inactive KEY account lookup
+        alice.lastLoginEpochMillis = System.currentTimeMillis() - (45L * 86_400_000L);
+        alice.createdEpochMillis = alice.lastLoginEpochMillis;
+        for (Accounts.DeviceInfo dev : CobbleAuth.accounts().devices(alice)) {
+            dev.lastSeenEpochMillis = alice.lastLoginEpochMillis;
+            dev.enrolledEpochMillis = alice.lastLoginEpochMillis;
+        }
+        CobbleAuth.accounts().save();
+        long cutoff = System.currentTimeMillis() - (30L * 86_400_000L);
+        assertEquals(1, CobbleAuth.accounts().findInactiveKeyAccounts(cutoff).size());
+
+        // Pending TTL expiration pruning
+        String staleUuid = UUID.randomUUID().toString();
+        String freshUuid = UUID.randomUUID().toString();
+        Path pendingFile = dir.resolve("pending.properties");
+        long oldEpoch = System.currentTimeMillis() - (30L * 3_600_000L);
+        long freshEpoch = System.currentTimeMillis() - 60_000L;
+        Files.writeString(pendingFile,
+                "storage.version=1\npending=" + staleUuid + "," + freshUuid + "\n"
+                        + "pending." + staleUuid + ".name=StaleUser\n"
+                        + "pending." + staleUuid + ".ip=203.0.113.1\n"
+                        + "pending." + staleUuid + ".created=" + oldEpoch + "\n"
+                        + "pending." + staleUuid + ".mode=PREMIUM\n"
+                        + "pending." + freshUuid + ".name=FreshUser\n"
+                        + "pending." + freshUuid + ".ip=203.0.113.2\n"
+                        + "pending." + freshUuid + ".created=" + freshEpoch + "\n"
+                        + "pending." + freshUuid + ".mode=PREMIUM\n");
+        PendingApprovals pa = PendingApprovals.load(dir);
+        assertEquals(1, pa.pruneExpired(24));
+        assertTrue(pa.byName("StaleUser").isEmpty());
+        assertTrue(pa.byName("FreshUser").isPresent());
+    }
 }
