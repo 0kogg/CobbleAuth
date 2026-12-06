@@ -143,26 +143,85 @@ public final class CobbleAuthCommands {
                                         .executes(ctx -> reclaim(
                                                 ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "name"),
-                                                null,
-                                                false))
+                                                null, null, false, false))
                                         .then(literal("confirm")
                                                 .executes(ctx -> reclaim(
                                                         ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "name"),
-                                                        null,
-                                                        true)))
+                                                        null, null, false, true)))
+                                        .then(literal("move")
+                                                .then(argument("newName", StringArgumentType.word())
+                                                        .executes(ctx -> reclaim(
+                                                                ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "name"),
+                                                                null,
+                                                                StringArgumentType.getString(ctx, "newName"),
+                                                                false, false))
+                                                        .then(literal("confirm")
+                                                                .executes(ctx -> reclaim(
+                                                                        ctx.getSource(),
+                                                                        StringArgumentType.getString(ctx, "name"),
+                                                                        null,
+                                                                        StringArgumentType.getString(ctx, "newName"),
+                                                                        false, true)))))
+                                        .then(literal("wipe")
+                                                .executes(ctx -> reclaim(
+                                                        ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "name"),
+                                                        null, null, true, false))
+                                                .then(literal("confirm")
+                                                        .executes(ctx -> reclaim(
+                                                                ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "name"),
+                                                                null, null, true, true))))
                                         .then(argument("mojangUuid", StringArgumentType.word())
                                                 .executes(ctx -> reclaim(
                                                         ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "name"),
                                                         StringArgumentType.getString(ctx, "mojangUuid"),
-                                                        false))
+                                                        null, false, false))
                                                 .then(literal("confirm")
                                                         .executes(ctx -> reclaim(
                                                                 ctx.getSource(),
                                                                 StringArgumentType.getString(ctx, "name"),
                                                                 StringArgumentType.getString(ctx, "mojangUuid"),
-                                                                true))))))
+                                                                null, false, true)))
+                                                .then(literal("move")
+                                                        .then(argument("newName", StringArgumentType.word())
+                                                                .executes(ctx -> reclaim(
+                                                                        ctx.getSource(),
+                                                                        StringArgumentType.getString(ctx, "name"),
+                                                                        StringArgumentType.getString(ctx, "mojangUuid"),
+                                                                        StringArgumentType.getString(ctx, "newName"),
+                                                                        false, false))
+                                                                .then(literal("confirm")
+                                                                        .executes(ctx -> reclaim(
+                                                                                ctx.getSource(),
+                                                                                StringArgumentType.getString(ctx, "name"),
+                                                                                StringArgumentType.getString(ctx, "mojangUuid"),
+                                                                                StringArgumentType.getString(ctx, "newName"),
+                                                                                false, true)))))
+                                                .then(literal("wipe")
+                                                        .executes(ctx -> reclaim(
+                                                                ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "name"),
+                                                                StringArgumentType.getString(ctx, "mojangUuid"),
+                                                                null, true, false))
+                                                        .then(literal("confirm")
+                                                                .executes(ctx -> reclaim(
+                                                                        ctx.getSource(),
+                                                                        StringArgumentType.getString(ctx, "name"),
+                                                                        StringArgumentType.getString(ctx, "mojangUuid"),
+                                                                        null, true, true)))))))
+                        .then(literal("rename")
+                                .requires(hasPermission(LEVEL_OWNERS))
+                                .then(argument("name", StringArgumentType.word())
+                                        .suggests(ACCOUNT_SUGGESTIONS)
+                                        .then(argument("newName", StringArgumentType.word())
+                                                .executes(ctx -> renameAccount(
+                                                        ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "name"),
+                                                        StringArgumentType.getString(ctx, "newName"))))))
                         .then(literal("devices")
                                 .requires(hasPermission(LEVEL_OWNERS))
                                 .then(argument("name", StringArgumentType.word())
@@ -321,7 +380,8 @@ public final class CobbleAuthCommands {
                         + "  /cobbleauth pending\n"
                         + "  /cobbleauth approve <name|uuid>\n"
                         + "  /cobbleauth deny <name|uuid>\n"
-                        + "  /cobbleauth reclaim <name> [mojangUuid] [confirm]\n"
+                        + "  /cobbleauth reclaim <name> [mojangUuid] [move <newName>|wipe] [confirm]\n"
+                        + "  /cobbleauth rename <name> <newName>\n"
                         + "  /cobbleauth devices <name> [label <index> <label> | allow-enroll]\n"
                         + "  /cobbleauth revoke <name> <index>\n"
                         + "  /cobbleauth revoke-all <name>\n"
@@ -891,8 +951,21 @@ public final class CobbleAuthCommands {
         }
     }
 
+    private static boolean isAvailableForKeyName(String candidate) {
+        return Accounts.isValidMinecraftUsername(candidate)
+                && CobbleAuth.accounts().byCurrentName(candidate).isEmpty()
+                && !CobbleAuth.isReservedName(candidate)
+                && CobbleAuth.pendingApprovals().byName(candidate).isEmpty()
+                && !CobbleAuth.isProbedPremiumNameReserved(candidate);
+    }
+
     private static int reclaim(
-            CommandSourceStack source, String name, String explicitUuid, boolean confirm) {
+            CommandSourceStack source,
+            String name,
+            String explicitUuid,
+            String explicitNewKeyName,
+            boolean wipe,
+            boolean confirm) {
         Accounts.Account squatted = CobbleAuth.accounts().byCurrentName(name).orElse(null);
         if (squatted == null) {
             source.sendFailure(Component.literal("[CobbleAuth] Unknown current account: " + name));
@@ -931,45 +1004,163 @@ public final class CobbleAuthCommands {
             return 0;
         }
 
+        String verifiedName = (pending != null && pending.name() != null && !pending.name().isEmpty())
+                ? pending.name()
+                : squatted.name;
+        String movedKeyName = null;
+        if (!wipe) {
+            if (explicitNewKeyName != null && !explicitNewKeyName.isBlank()) {
+                movedKeyName = explicitNewKeyName.trim();
+                if (!isAvailableForKeyName(movedKeyName) || movedKeyName.equalsIgnoreCase(verifiedName)) {
+                    source.sendFailure(Component.literal(
+                            "[CobbleAuth] Target username '" + movedKeyName
+                                    + "' is invalid, already in use, or reserved."));
+                    return 0;
+                }
+            } else {
+                movedKeyName = CobbleAuth.accounts().nextAvailableSuffixedName(
+                        squatted.name, CobbleAuthCommands::isAvailableForKeyName);
+            }
+        }
+
         if (!confirm) {
-            String cmd = explicitUuid == null
-                    ? "/cobbleauth reclaim " + squatted.name + " confirm"
-                    : "/cobbleauth reclaim " + squatted.name + " " + normalizedUuid + " confirm";
-            MutableComponent warn = Component.literal(
-                    "[CobbleAuth] Reclaiming '" + squatted.name + "' from KEY (" + squatted.profileUuid
-                            + ") to PREMIUM (" + normalizedUuid + ") revokes " + squatted.publicKeys.size()
-                            + " key(s) and CHANGES the profile UUID. Inventories/claims tied to the old UUID"
-                            + " do NOT silently transfer! Run with 'confirm': ")
-                    .append(suggestAction("[Confirm Reclaim]", cmd, "Confirm irreversible mode/UUID reclaim",
-                            ChatFormatting.RED));
-            source.sendFailure(warn);
+            StringBuilder cmd = new StringBuilder("/cobbleauth reclaim ").append(squatted.name);
+            if (explicitUuid != null && !explicitUuid.isBlank()) {
+                cmd.append(" ").append(normalizedUuid);
+            }
+            if (wipe) {
+                cmd.append(" wipe confirm");
+                MutableComponent warn = Component.literal(
+                        "[CobbleAuth] Reclaiming '" + squatted.name + "' (WIPE) from KEY (" + squatted.profileUuid
+                                + ") to PREMIUM (" + normalizedUuid + ") revokes " + squatted.publicKeys.size()
+                                + " key(s) and CHANGES the profile UUID. Inventories/claims tied to the old UUID"
+                                + " will NOT transfer! Run with 'confirm': ")
+                        .append(suggestAction("[Confirm Wipe Reclaim]", cmd.toString(),
+                                "Confirm destructive mode/UUID reclaim", ChatFormatting.RED));
+                source.sendFailure(warn);
+                return 0;
+            }
+            if (explicitNewKeyName != null && !explicitNewKeyName.isBlank()) {
+                cmd.append(" move ").append(movedKeyName);
+            }
+            cmd.append(" confirm");
+            MutableComponent preview = Component.literal(
+                    "[CobbleAuth] Reclaiming '" + squatted.name + "' will move KEY account ("
+                            + squatted.internalId + ", uuid=" + squatted.profileUuid + ", "
+                            + squatted.publicKeys.size() + " key(s)) -> '" + movedKeyName
+                            + "' (preserving its keys, UUID & inventory) and bind '" + verifiedName
+                            + "' to PREMIUM (" + normalizedUuid + "). Run with 'confirm': ")
+                    .append(suggestAction("[Confirm Reclaim]", cmd.toString(),
+                            "Confirm non-destructive name reclaim", ChatFormatting.GOLD));
+            source.sendFailure(preview);
             return 0;
         }
 
+        String oldName = squatted.name;
         String oldUuid = squatted.profileUuid;
-        int revokedCount = squatted.publicKeys.size();
+        int keyCount = squatted.publicKeys.size();
         try {
+            var whitelist = source.getServer().getPlayerList().getWhiteList();
+            boolean wasWhitelisted = WhitelistSupport.isWhitelistedName(whitelist, oldName)
+                    || whitelist.isWhiteListed(whitelistId(squatted));
             syncWhitelistRemove(source, squatted);
-            CobbleAuth.accounts().reclaimToPremium(squatted, normalizedUuid, squatted.name);
+
+            if (wipe) {
+                CobbleAuth.accounts().reclaimToPremium(squatted, normalizedUuid, verifiedName);
+                CobbleAuth.pendingApprovals().remove(normalizedUuid);
+                CobbleAuth.reserveProbedPremiumName(verifiedName);
+                syncWhitelistAdd(source, squatted);
+                disconnectIfOnline(source, squatted, Messages.kick("unknown_key"));
+                CobbleAuth.audit().record("reclaim_to_premium", source.getTextName(), verifiedName,
+                        "mode=wipe oldUuid=" + oldUuid + " newUuid=" + normalizedUuid + " revokedKeys=" + keyCount);
+                CobbleAuthApi.fireKeyRevoked(new KeyRevoked(
+                        squatted.internalId, verifiedName, "", source.getTextName(), true, Instant.now()));
+                CobbleAuthApi.firePremiumBound(new PremiumBound(
+                        squatted.internalId, verifiedName, normalizedUuid,
+                        source.getTextName(), true, Instant.now()));
+                source.sendSuccess(() -> Component.literal(
+                        "[CobbleAuth] Reclaimed " + verifiedName + " to PREMIUM (" + normalizedUuid
+                                + "); revoked " + keyCount + " key(s). Old UUID was " + oldUuid + "."),
+                        true);
+                return 1;
+            }
+
+            Accounts.Account premiumAccount = CobbleAuth.accounts().reclaimByMovingKeyAccount(
+                    squatted, movedKeyName, normalizedUuid, verifiedName);
             CobbleAuth.pendingApprovals().remove(normalizedUuid);
-            CobbleAuth.reserveProbedPremiumName(squatted.name);
-            syncWhitelistAdd(source, squatted);
-            disconnectIfOnline(source, squatted);
-            CobbleAuth.audit().record("reclaim_to_premium", source.getTextName(), squatted.name,
-                    "oldUuid=" + oldUuid + " newUuid=" + normalizedUuid + " revokedKeys=" + revokedCount);
-            CobbleAuthApi.fireKeyRevoked(new KeyRevoked(
-                    squatted.internalId, squatted.name, "", source.getTextName(), true, Instant.now()));
+            CobbleAuth.reserveProbedPremiumName(verifiedName);
+            if (wasWhitelisted) {
+                syncWhitelistAdd(source, squatted);
+            }
+            syncWhitelistAdd(source, premiumAccount);
+            disconnectIfOnline(source, squatted, Messages.format(
+                    "Username '" + verifiedName + "' was reclaimed by its Mojang owner.\n"
+                            + "Your account and inventory were kept safe under '" + squatted.name + "'.\n"
+                            + "Solution:\n"
+                            + "Change your launcher username to '" + squatted.name + "' to rejoin."));
+            CobbleAuth.audit().record("reclaim_move", source.getTextName(), verifiedName,
+                    "movedKeyId=" + squatted.internalId + " movedKeyName=" + squatted.name
+                            + " oldUuid=" + oldUuid + " premiumUuid=" + normalizedUuid);
             CobbleAuthApi.firePremiumBound(new PremiumBound(
-                    squatted.internalId, squatted.name, normalizedUuid,
+                    premiumAccount.internalId, verifiedName, normalizedUuid,
                     source.getTextName(), true, Instant.now()));
+            final String finalMovedName = squatted.name;
             source.sendSuccess(() -> Component.literal(
-                    "[CobbleAuth] Reclaimed " + squatted.name + " to PREMIUM (" + normalizedUuid
-                            + "); revoked " + revokedCount + " key(s). Old UUID was " + oldUuid + "."),
+                    "[CobbleAuth] Reclaimed '" + verifiedName + "' for PREMIUM (" + normalizedUuid
+                            + "). Earlier KEY account (" + squatted.internalId + ", uuid=" + oldUuid
+                            + ") was moved to '" + finalMovedName + "' with all " + keyCount
+                            + " key(s) intact."),
+                    true);
+            return 1;
+        } catch (IOException | IllegalArgumentException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed reclaiming account " + name, e);
+            source.sendFailure(Component.literal("[CobbleAuth] Reclaim failed: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int renameAccount(CommandSourceStack source, String oldName, String newName) {
+        Accounts.Account account = CobbleAuth.accounts().byCurrentName(oldName).orElse(null);
+        if (account == null) {
+            source.sendFailure(Component.literal("[CobbleAuth] Unknown account: " + oldName));
+            return 0;
+        }
+        if (account.mode != Accounts.Mode.KEY) {
+            source.sendFailure(Component.literal(
+                    "[CobbleAuth] Only KEY accounts can be renamed (got " + account.mode + ")."));
+            return 0;
+        }
+        String trimmedNew = newName == null ? "" : newName.trim();
+        if (!isAvailableForKeyName(trimmedNew)) {
+            source.sendFailure(Component.literal(
+                    "[CobbleAuth] Target username '" + trimmedNew
+                            + "' is invalid (must be 1-16 chars [a-zA-Z0-9_]), already in use, or reserved."));
+            return 0;
+        }
+        String previousName = account.name;
+        try {
+            var whitelist = source.getServer().getPlayerList().getWhiteList();
+            boolean wasWhitelisted = WhitelistSupport.isWhitelistedName(whitelist, previousName)
+                    || whitelist.isWhiteListed(whitelistId(account));
+            syncWhitelistRemove(source, account);
+            CobbleAuth.accounts().rename(account, trimmedNew);
+            if (wasWhitelisted) {
+                syncWhitelistAdd(source, account);
+            }
+            disconnectIfOnline(source, account, Messages.format(
+                    "Your account was renamed from '" + previousName + "' to '" + account.name + "'.\n"
+                            + "Solution:\n"
+                            + "Change your launcher username to '" + account.name + "' to rejoin."));
+            CobbleAuth.audit().record("admin_rename", source.getTextName(), account.name,
+                    "id=" + account.internalId + " old=" + previousName);
+            source.sendSuccess(() -> Component.literal(
+                    "[CobbleAuth] Renamed KEY account '" + previousName + "' -> '" + account.name
+                            + "' (id=" + account.internalId + ", uuid=" + account.profileUuid + ")."),
                     true);
             return 1;
         } catch (IOException e) {
-            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed reclaiming account " + name, e);
-            source.sendFailure(Component.literal("[CobbleAuth] Reclaim failed: " + e.getMessage()));
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed renaming account " + oldName, e);
+            source.sendFailure(Component.literal("[CobbleAuth] Rename failed: " + e.getMessage()));
             return 0;
         }
     }
@@ -1130,6 +1321,11 @@ public final class CobbleAuthCommands {
     }
 
     private static void disconnectIfOnline(CommandSourceStack source, Accounts.Account account) {
+        disconnectIfOnline(source, account, Messages.kick("unknown_key"));
+    }
+
+    private static void disconnectIfOnline(
+            CommandSourceStack source, Accounts.Account account, Component reason) {
         if (account.profileUuid == null || account.profileUuid.isEmpty()) {
             return;
         }
@@ -1138,7 +1334,7 @@ public final class CobbleAuthCommands {
             CobbleAuth.sessions().clear(uuid);
             ServerPlayer online = source.getServer().getPlayerList().getPlayer(uuid);
             if (online != null && online.connection != null) {
-                online.connection.disconnect(Messages.kick("unknown_key"));
+                online.connection.disconnect(reason);
             }
         } catch (IllegalArgumentException ignored) {
             // non-UUID profile id

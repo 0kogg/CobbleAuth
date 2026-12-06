@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Persistent account records. Only public keys are stored; no reusable secrets. */
 public final class Accounts {
@@ -354,9 +355,110 @@ public final class Accounts {
         save();
     }
 
+    public static boolean isValidMinecraftUsername(String name) {
+        if (name == null || name.isEmpty() || name.length() > 16) {
+            return false;
+        }
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c == '_';
+            if (!ok) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Allocates the next free Minecraft-valid suffixed name (e.g. {@code base_1}) within 16 chars. */
+    public synchronized String nextAvailableSuffixedName(String baseName) {
+        return nextAvailableSuffixedName(baseName, candidate -> byCurrentName(candidate).isEmpty());
+    }
+
+    public synchronized String nextAvailableSuffixedName(String baseName, Predicate<String> isAvailable) {
+        StringBuilder sanitized = new StringBuilder();
+        String source = sanitizeField(baseName);
+        for (int i = 0; i < source.length(); i++) {
+            char c = source.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '_') {
+                sanitized.append(c);
+            }
+        }
+        String stem = sanitized.isEmpty() ? "player" : sanitized.toString();
+        for (int i = 1; i < 10_000; i++) {
+            String suffix = "_" + i;
+            int maxStemLen = Math.max(1, 16 - suffix.length());
+            String prefix = stem.length() > maxStemLen ? stem.substring(0, maxStemLen) : stem;
+            String candidate = prefix + suffix;
+            if (byCurrentName(candidate).isEmpty() && (isAvailable == null || isAvailable.test(candidate))) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("No available suffixed username for " + baseName);
+    }
+
     /**
-     * Converts a squatted KEY account to a verified Mojang PREMIUM account, revoking all enrolled
-     * keys and updating the profile UUID. Inventories/claims tied to the old UUID do not transfer.
+     * Non-destructive reclaim: renames the squatted KEY account to {@code movedKeyName} (preserving
+     * its {@code internalId}, {@code profileUuid}, keys, and device metadata) and creates a new
+     * verified {@code PREMIUM} account for {@code verifiedName}/{@code mojangUuid}.
+     */
+    public synchronized Account reclaimByMovingKeyAccount(
+            Account keyAccount, String movedKeyName, String mojangUuid, String verifiedName)
+            throws IOException {
+        if (keyAccount.mode != Mode.KEY) {
+            throw new IllegalArgumentException("Expected KEY account, got " + keyAccount.mode);
+        }
+        String cleanMoved = sanitizeField(movedKeyName);
+        String cleanVerified = sanitizeField(verifiedName);
+        if (cleanVerified.isEmpty()) {
+            cleanVerified = sanitizeField(keyAccount.name);
+        }
+        if (cleanMoved.isEmpty()) {
+            throw new IllegalArgumentException("Target name for moved KEY account cannot be empty");
+        }
+        if (cleanMoved.equalsIgnoreCase(cleanVerified)) {
+            throw new IllegalArgumentException("Moved KEY name cannot match reclaimed PREMIUM name");
+        }
+        Optional<Account> existingMoved = byCurrentName(cleanMoved);
+        if (existingMoved.isPresent() && !existingMoved.get().internalId.equals(keyAccount.internalId)) {
+            throw new IllegalArgumentException("Target name already in use: " + cleanMoved);
+        }
+        if (byProfileUuid(mojangUuid).isPresent()) {
+            throw new IllegalArgumentException("Mojang UUID already bound: " + mojangUuid);
+        }
+
+        String previousName = keyAccount.name;
+        boolean addedAlias = false;
+        if (!keyAccount.name.isEmpty()
+                && !keyAccount.name.equalsIgnoreCase(cleanMoved)
+                && !keyAccount.aliases.contains(keyAccount.name)) {
+            keyAccount.aliases.add(sanitizeField(keyAccount.name));
+            addedAlias = true;
+        }
+        keyAccount.name = cleanMoved;
+
+        Account premium = new Account(
+                UUID.randomUUID().toString(), cleanVerified, Mode.PREMIUM, mojangUuid);
+        byId.put(premium.internalId, premium);
+        try {
+            save();
+        } catch (IOException | RuntimeException e) {
+            byId.remove(premium.internalId);
+            keyAccount.name = previousName;
+            if (addedAlias && !keyAccount.aliases.isEmpty()) {
+                keyAccount.aliases.remove(keyAccount.aliases.size() - 1);
+            }
+            throw e;
+        }
+        return premium;
+    }
+
+    /**
+     * Destructive fallback reclaim: converts a squatted KEY account to a verified Mojang PREMIUM
+     * account, revoking all enrolled keys and updating the profile UUID.
      */
     public synchronized void reclaimToPremium(Account account, String mojangUuid, String verifiedName)
             throws IOException {

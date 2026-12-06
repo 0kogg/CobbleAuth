@@ -56,24 +56,10 @@ public final class Verifier {
         if (account == null) {
             Accounts.Account candidate = CobbleAuth.accounts().byCurrentName(name).orElse(null);
             if (candidate == null) {
-                if (CobbleAuth.isReservedName(name)) {
+                String reservedReason = checkNameReservation(name);
+                if (reservedReason != null) {
                     recordFailure(ip, name);
-                    return deny(name, ip, "name_reserved");
-                }
-                var pendingOpt = CobbleAuth.pendingApprovals().byName(name);
-                if (pendingOpt.isPresent()) {
-                    recordFailure(ip, name);
-                    var pending = pendingOpt.get();
-                    if (pending.reclaim()) {
-                        return deny(name, ip, "reclaim_pending");
-                    }
-                    return pending.mode() == Accounts.Mode.FLOODGATE
-                            ? deny(name, ip, "floodgate_pending")
-                            : deny(name, ip, "premium_pending");
-                }
-                if (CobbleAuth.isProbedPremiumNameReserved(name)) {
-                    recordFailure(ip, name);
-                    return deny(name, ip, "premium_reserved");
+                    return deny(name, ip, reservedReason);
                 }
                 String blockReason = CobbleAuth.autoEnrollBlockReason(name);
                 if (blockReason != null) {
@@ -115,11 +101,18 @@ public final class Verifier {
         }
 
         if (account != null && !enrolling) {
-            // A key identifies its own account. An already-registered name owned by a
-            // different account cannot be claimed. A free name is a legitimate rename.
+            // A key identifies its own account. An already-registered, pending, or reserved name
+            // cannot be claimed by renaming. A free name is a legitimate rename.
             Accounts.Account claimed = CobbleAuth.accounts().byCurrentName(name).orElse(null);
             if (claimed != null && !claimed.internalId.equals(account.internalId)) {
                 return deny(name, ip, "name_taken");
+            }
+            if (!account.name.equalsIgnoreCase(name)) {
+                String reservedReason = checkNameReservation(name);
+                if (reservedReason != null) {
+                    recordFailure(ip, name);
+                    return deny(name, ip, reservedReason);
+                }
             }
         }
 
@@ -214,60 +207,90 @@ public final class Verifier {
         }
     }
 
+    private static String checkNameReservation(String name) {
+        if (CobbleAuth.isReservedName(name)) {
+            return "name_reserved";
+        }
+        var pendingOpt = CobbleAuth.pendingApprovals().byName(name);
+        if (pendingOpt.isPresent()) {
+            var pending = pendingOpt.get();
+            if (pending.reclaim()) {
+                return "reclaim_pending";
+            }
+            return pending.mode() == Accounts.Mode.FLOODGATE
+                    ? "floodgate_pending"
+                    : "premium_pending";
+        }
+        if (CobbleAuth.isProbedPremiumNameReserved(name)) {
+            return "premium_reserved";
+        }
+        return null;
+    }
+
     private static Result deny(String name, String ip, String reason) {
         CobbleAuth.stats().recordFailure(reason);
         CobbleAuthApi.fireAuthFailed(new AuthFailed(name, reason, ip, Instant.now()));
         return Result.denied(reason);
     }
 
+    static String stripHeaderPrefix(String detailedText) {
+        String text = detailedText == null ? "" : detailedText.stripLeading();
+        if (text.startsWith("[CobbleAuth]")) {
+            text = text.substring("[CobbleAuth]".length()).stripLeading();
+        }
+        return text;
+    }
+
     public static String kickText(String reasonCode) {
         String reason = reasonCode == null ? "unknown" : reasonCode.toLowerCase(Locale.ROOT);
         if (CobbleAuth.redactKickReasons()) {
             return Localization.get("cobbleauth.kick.redacted",
-                    "Authentication failed\nContact a server operator if you believe this is an error.");
+                    "Authentication failed.\nContact a server operator if you believe this is an error.");
         }
         return switch (reason) {
             case "not_whitelisted" -> Localization.get("cobbleauth.kick.not_whitelisted",
-                    "Not whitelisted\nThis name is not on the server whitelist yet.\nAsk an operator to add you, then rejoin.");
+                    "You are not on the server whitelist yet.\nSolution:\nAsk a server operator to add your username, then rejoin.");
             case "unknown_key" -> Localization.get("cobbleauth.kick.unknown_key",
-                    "Key not registered\nThis device is not enrolled yet.\nAsk an operator to authorize you, then rejoin to enroll this device.");
+                    "This device's key is not registered for that username.\nSolution:\nAsk a server operator to authorize your account or allow a new device, then rejoin.");
             case "requires_mod" -> Localization.get("cobbleauth.kick.requires_mod",
-                    "CobbleAuth mod required\nThis server uses key authentication.\nInstall CobbleAuth on the client, then rejoin.");
+                    "CobbleAuth mod required for key authentication.\nSolution:\nInstall the CobbleAuth client mod for this Minecraft version, then rejoin.");
             case "rate_limited" -> Localization.get("cobbleauth.kick.rate_limited",
-                    "Too many attempts\nWait a moment, then try again.");
+                    "Too many login attempts from your connection.\nSolution:\nWait about a minute before trying again.");
             case "name_taken" -> Localization.get("cobbleauth.kick.name_taken",
-                    "Name already claimed\nThat name belongs to another account.");
+                    "That username is already claimed by another player.\nSolution:\nRename your username in your launcher, then rejoin.");
             case "name_reserved" -> Localization.get("cobbleauth.kick.name_reserved",
-                    "Name reserved\nThis username is reserved by the server operator.");
+                    "This username is reserved by the server.\nSolution:\nRename your username in your launcher, then rejoin.");
             case "premium_reserved" -> Localization.get("cobbleauth.kick.premium_reserved",
-                    "Premium name reserved\nThis username matched a Mojang-verified account.");
+                    "It seems like a premium user already exists with your username.\nSolution:\nRename your username in your launcher, or sign in with your Mojang account.");
+            case "premium_unverified" -> Localization.get("cobbleauth.kick.premium_unverified",
+                    "It seems like a premium user already exists with your username.\nSolution:\nSign in with an official Mojang/Microsoft account, or rename your username in your launcher.");
             case "max_devices_reached" -> Localization.get("cobbleauth.kick.max_devices_reached",
-                    "Device limit reached\nRevoke an older device or ask an operator to clear old keys.");
+                    "This account has reached the server's device limit.\nSolution:\nRevoke an old device with /cobbleauth mydevices, or ask an operator to clear old keys.");
             case "max_sessions_reached" -> Localization.get("cobbleauth.kick.max_sessions_reached",
-                    "Session limit reached\nToo many concurrent sessions are active for this account.");
+                    "Too many concurrent sessions are active for this account.\nSolution:\nClose one of your other sessions on this server, then rejoin.");
             case "session_active" -> Localization.get("cobbleauth.kick.session_active",
-                    "Already logged in\nAnother session is already active for this account.");
+                    "Another session is already logged in with this account.\nSolution:\nDisconnect from your other session first, then rejoin.");
             case "session_replaced" -> Localization.get("cobbleauth.kick.session_replaced",
-                    "Session replaced\nYour account signed in from another connection.");
+                    "Your session was replaced because this account signed in from another connection.");
             case "login_timeout" -> Localization.get("cobbleauth.kick.login_timeout",
-                    "Authentication timed out\nPlease rejoin and try again.");
+                    "Authentication timed out.\nSolution:\nRejoin the server to try again.");
             case "invalid_mode" -> Localization.get("cobbleauth.kick.invalid_mode",
-                    "Wrong authentication mode\nAsk an operator to check this account.");
+                    "That username uses a different login mode on this server.\nSolution:\nRename your username in your launcher, or ask a server operator to check this account.");
             case "premium_pending" -> Localization.get("cobbleauth.kick.premium_pending",
-                    "Premium approval pending\nYour premium identity was verified.\nAn operator still needs to approve you.");
+                    "Your Mojang account was verified, but you still need approval.\nSolution:\nAsk a server operator to approve or whitelist you (/cobbleauth pending).");
             case "reclaim_pending" -> Localization.get("cobbleauth.kick.reclaim_pending",
-                    "Name reclaim pending\nYour Mojang premium identity was verified, but this name is held by an existing key account.\nAsk an operator to run /cobbleauth reclaim.");
+                    "Your Mojang account was verified, but an earlier key account currently holds this name.\nSolution:\nAsk a server operator to run /cobbleauth reclaim for your username.");
             case "floodgate_pending" -> Localization.get("cobbleauth.kick.floodgate_pending",
-                    "Bedrock approval pending\nYour Floodgate identity was verified.\nAn operator still needs to approve you (/cobbleauth pending).");
+                    "Your Bedrock (Floodgate) account was verified, but you still need approval.\nSolution:\nAsk a server operator to approve you (/cobbleauth pending).");
             case "floodgate_only" -> Localization.get("cobbleauth.kick.floodgate_only",
-                    "Bedrock account required\nThis account is bound to Bedrock (Floodgate) and cannot be joined via Java.");
+                    "This username belongs to a Bedrock (Floodgate) account.\nSolution:\nJoin from Bedrock Edition, or rename your Java username in your launcher.");
             case "replay", "challenge_mismatch", "bad_signature", "invalid_key", "malformed_proof" ->
                 Localization.get("cobbleauth.kick.auth_failed",
-                        "Authentication failed\nPlease rejoin and try again.");
+                        "Key authentication failed.\nSolution:\nRejoin to try again, and make sure your CobbleAuth client mod is up to date.");
             case "internal_error" -> Localization.get("cobbleauth.kick.internal_error",
-                    "Authentication failed\nThe server hit an internal error. Please try again later.");
+                    "Authentication failed because the server hit an internal error.");
             default -> Localization.format("cobbleauth.kick.default",
-                    "Authentication failed\nPlease rejoin and try again. (%s)", reason);
+                    "Authentication failed. (%s)", reason);
         };
     }
 }

@@ -199,4 +199,44 @@ class SecurityHardeningTest {
         CobbleAuth.setWhitelistGate(false);
         assertFalse(CobbleAuth.whitelistGateEnabled());
     }
+
+    @Test
+    void nonDestructiveReclaimMovesKeyAccountAndAllocatesValidSuffixes() throws Exception {
+        Path dir = tempDir.resolve("reclaim-move");
+        CobbleAuth.init(dir);
+
+        String offlineUuid = UUID.randomUUID().toString();
+        Accounts.Account squatted = CobbleAuth.accounts().create(
+                "RandomGuy", Accounts.Mode.KEY, offlineUuid);
+        String originalInternalId = squatted.internalId;
+        var kp = Crypto.generateKeyPair();
+        String encodedKey = Crypto.encode(kp.getPublic());
+        CobbleAuth.accounts().addKey(squatted, encodedKey);
+
+        CobbleAuth.accounts().create("RandomGuy_1", Accounts.Mode.KEY, UUID.randomUUID().toString());
+        String allocated = CobbleAuth.accounts().nextAvailableSuffixedName("RandomGuy");
+        assertEquals("RandomGuy_2", allocated);
+
+        String longAllocated = CobbleAuth.accounts().nextAvailableSuffixedName("VeryLongUsername");
+        assertEquals("VeryLongUserna_1", longAllocated);
+        assertTrue(Accounts.isValidMinecraftUsername(longAllocated));
+
+        String mojangUuid = UUID.randomUUID().toString();
+        Accounts.Account premium = CobbleAuth.accounts().reclaimByMovingKeyAccount(
+                squatted, allocated, mojangUuid, "RandomGuy");
+
+        Accounts reloaded = Accounts.load(dir);
+        Accounts.Account movedKey = reloaded.byCurrentName("RandomGuy_2").orElseThrow();
+        assertEquals(originalInternalId, movedKey.internalId);
+        assertEquals(offlineUuid, movedKey.profileUuid);
+        assertEquals(Accounts.Mode.KEY, movedKey.mode);
+        assertTrue(movedKey.publicKeys.contains(encodedKey));
+        assertTrue(movedKey.aliases.contains("RandomGuy"));
+
+        Accounts.Account reclaimedPremium = reloaded.byCurrentName("RandomGuy").orElseThrow();
+        assertEquals(premium.internalId, reclaimedPremium.internalId);
+        assertEquals(Accounts.Mode.PREMIUM, reclaimedPremium.mode);
+        assertEquals(mojangUuid, reclaimedPremium.profileUuid);
+        assertTrue(reclaimedPremium.publicKeys.isEmpty());
+    }
 }

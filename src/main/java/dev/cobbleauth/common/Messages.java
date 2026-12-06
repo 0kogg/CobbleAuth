@@ -11,26 +11,42 @@ public final class Messages {
     }
 
     public static Component kick(String reasonCode) {
-        MutableComponent message = Component.empty()
-                .append(header())
-                .append("\n\n");
-
-        String[] lines = Verifier.kickText(reasonCode).split("\n", -1);
-        for (int i = 0; i < lines.length; i++) {
-            if (i > 0) {
-                message.append("\n");
-            }
-            message.append(Component.literal(lines[i])
-                    .withStyle(i == 0 ? ChatFormatting.RED : ChatFormatting.GRAY));
-        }
-        return message;
+        return format(Verifier.kickText(reasonCode));
     }
 
     public static Component preAuthMessage(String reasonCode, String detailedText) {
         if (CobbleAuth.redactKickReasons()) {
             return kick(reasonCode);
         }
-        return Component.literal(detailedText);
+        return format(Verifier.stripHeaderPrefix(detailedText));
+    }
+
+    public static Component format(String rawText) {
+        MutableComponent message = Component.empty()
+                .append(header())
+                .append("\n\n");
+
+        String body = rawText == null ? "" : rawText;
+        String[] lines = body.split("\n", -1);
+        boolean inSolution = false;
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) {
+                message.append("\n");
+            }
+            String line = lines[i];
+            if (line.trim().equalsIgnoreCase("Solution:")) {
+                inSolution = true;
+                message.append(Component.literal(line)
+                        .withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
+            } else if (i == 0) {
+                message.append(Component.literal(line).withStyle(ChatFormatting.RED));
+            } else if (inSolution) {
+                message.append(Component.literal(line).withStyle(ChatFormatting.WHITE));
+            } else {
+                message.append(Component.literal(line).withStyle(ChatFormatting.GRAY));
+            }
+        }
+        return message;
     }
 
     private static Component header() {

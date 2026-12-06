@@ -71,7 +71,8 @@ Running an `online-mode=false` server normally lets anyone impersonate another p
 | `/cawhitelist <on\|off\|add\|remove\|list\|reload>` | Ops | Traditional whitelist command (`add <name> [key\|premium]`, synced with `whitelist_gate` & `whitelist.json`; alias `/cobbleauth whitelist`) |
 | `/cobbleauth list` · `info <player>` | Ops | Inspect accounts, UUIDs, and aliases |
 | `/cobbleauth pending` · `approve` · `deny` | Ops | Manage pending players (with clickable chat buttons) |
-| `/cobbleauth reclaim <name>` | Ops | Return a squatted username to its verified Mojang owner |
+| `/cobbleauth reclaim <name> [move <newName>\|wipe]` | Ops | Move an earlier `KEY` account to `<name>_1` (preserving its UUID/keys/items) and bind `<name>` to its Mojang owner |
+| `/cobbleauth rename <name> <newName>` | Ops | Rename a `KEY` account while keeping its UUID, keys, and whitelist entry |
 | `/cobbleauth fingerprint [host]` | Ops | Generate an out-of-band server pin invite |
 | `/cobbleauth compat` | Ops | Check for conflicting auth mods or server settings |
 | `/cobbleauth export` · `reload` · `update` | Ops | Create a backup zip, hot-reload config, or check for updates |

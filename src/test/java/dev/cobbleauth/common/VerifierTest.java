@@ -194,4 +194,53 @@ class VerifierTest {
         assertTrue(redacted.contains("Contact a server operator"));
         assertFalse(redacted.contains("Not whitelisted"));
     }
+
+    @Test
+    void movedKeyPlayerReconnectsByKeyAfterReclaimAndCannotRenameIntoReservedName() throws Exception {
+        Files.writeString(config.resolve("cobbleauth.properties"),
+                "auto_enroll=true\nreserved_names=StaffOnly\nreserve_probed_premium_names=true\n");
+        CobbleAuth.reloadConfig();
+
+        KeyPair crackedKey = Crypto.generateKeyPair();
+        Verifier.Result enrolled = verify("203.0.113.30", "RandomGuy", crackedKey, nonce());
+        assertTrue(enrolled.accepted(), enrolled.reason());
+        Accounts.Account keyAccount = enrolled.account();
+        String originalInternalId = keyAccount.internalId;
+        String originalProfileUuid = keyAccount.profileUuid;
+
+        String movedName = CobbleAuth.accounts().nextAvailableSuffixedName("RandomGuy");
+        assertEquals("RandomGuy_1", movedName);
+        CobbleAuth.accounts().reclaimByMovingKeyAccount(
+                keyAccount, movedName, UUID.randomUUID().toString(), "RandomGuy");
+
+        // Another cracked player trying the now-PREMIUM name is blocked.
+        KeyPair strangerKey = Crypto.generateKeyPair();
+        assertEquals("invalid_mode", verify("203.0.113.31", "RandomGuy", strangerKey, nonce()).reason());
+
+        // Existing KEY player cannot rename onto a reserved or probed-premium name.
+        assertEquals("name_reserved", verify("203.0.113.30", "StaffOnly", crackedKey, nonce()).reason());
+        CobbleAuth.reserveProbedPremiumName("Notch");
+        assertEquals("premium_reserved", verify("203.0.113.30", "Notch", crackedKey, nonce()).reason());
+
+        // Once the cracked player updates their launcher username to RandomGuy_1, key auth restores their account.
+        Verifier.Result rejoined = verify("203.0.113.30", "RandomGuy_1", crackedKey, nonce());
+        assertTrue(rejoined.accepted(), rejoined.reason());
+        assertEquals(originalInternalId, rejoined.account().internalId);
+        assertEquals(originalProfileUuid, rejoined.account().profileUuid);
+        assertEquals("RandomGuy_1", rejoined.account().name);
+    }
+
+    @Test
+    void formatsKickAndPreAuthMessagesWithHeaderAndSolution() throws Exception {
+        String premiumMsg = Verifier.kickText("premium_unverified");
+        assertTrue(premiumMsg.contains("premium user already exists"));
+        assertTrue(premiumMsg.contains("Solution:\n"));
+
+        String stripped = Verifier.stripHeaderPrefix(
+                "[CobbleAuth] Claim held by key account.\nSolution:\nAsk an op.");
+        assertEquals("Claim held by key account.\nSolution:\nAsk an op.", stripped);
+
+        String sessionReplaced = Verifier.kickText("session_replaced");
+        assertFalse(sessionReplaced.contains("Solution:"));
+    }
 }

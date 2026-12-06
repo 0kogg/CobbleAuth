@@ -101,8 +101,8 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
                 CobbleAuth.audit().record("floodgate_spoof_blocked", ip, packet.name(),
                         "account=" + existing.internalId);
                 cobbleauthDisconnect(Messages.preAuthMessage("floodgate_only",
-                        "[CobbleAuth] This username belongs to a Bedrock (Floodgate) account"
-                                + " and cannot be joined from Java."));
+                        "This username belongs to a Bedrock (Floodgate) account.\n"
+                                + "Solution:\nJoin from Bedrock Edition, or rename your Java username in your launcher."));
                 ci.cancel();
                 return;
             }
@@ -115,7 +115,8 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
                 CobbleAuth.audit().record("floodgate_spoof_blocked", ip, packet.name(),
                         "pending=" + pending.uuid());
                 cobbleauthDisconnect(Messages.preAuthMessage("floodgate_pending",
-                        "[CobbleAuth] That username is awaiting Bedrock (Floodgate) operator approval."));
+                        "This username is awaiting Bedrock (Floodgate) approval.\n"
+                                + "Solution:\nAsk a server operator to approve it (/cobbleauth pending), or pick another name."));
                 ci.cancel();
             }
         }
@@ -355,16 +356,17 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
                 }
                 CobbleAuthApi.fireAuthFailed(new AuthFailed(profile.name(), "reclaim_pending", ip, Instant.now()));
                 cobbleauthDisconnect(Messages.preAuthMessage("reclaim_pending",
-                        "[CobbleAuth] Mojang identity verified for " + profile.name()
-                                + ", but that name is claimed by an existing key account."
-                                + " Ask an operator to run /cobbleauth reclaim " + profile.name() + "."));
+                        "Mojang identity verified for " + profile.name()
+                                + ", but an earlier key account currently holds this name.\n"
+                                + "Solution:\nAsk an operator to run /cobbleauth reclaim " + profile.name() + "."));
                 return profile;
             }
 
             CobbleAuth.stats().recordFailure("invalid_mode");
             CobbleAuthApi.fireAuthFailed(new AuthFailed(profile.name(), "invalid_mode", ip, Instant.now()));
-            cobbleauthDisconnect(Messages.preAuthMessage(
-                    "invalid_mode", "[CobbleAuth] Premium name collides with a non-premium account: " + profile.name()));
+            cobbleauthDisconnect(Messages.preAuthMessage("invalid_mode",
+                    "Username " + profile.name() + " uses a different login mode on this server.\n"
+                            + "Solution:\nAsk a server operator to check this account."));
             return profile;
         }
 
@@ -407,8 +409,8 @@ public abstract class PremiumLoginMixin implements FloodgateLoginState {
         }
         CobbleAuthApi.fireAuthFailed(new AuthFailed(profile.name(), "premium_pending", ip, Instant.now()));
         cobbleauthDisconnect(Messages.preAuthMessage("premium_pending",
-                "[CobbleAuth] Premium identity verified for " + profile.name()
-                        + ". Waiting for operator approval (/cobbleauth pending)."));
+                "Mojang identity verified for " + profile.name() + ", waiting for approval.\n"
+                        + "Solution:\nAsk a server operator to approve you (/cobbleauth pending)."));
         return profile;
     }
 

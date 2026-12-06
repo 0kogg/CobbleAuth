@@ -48,7 +48,9 @@ public abstract class LoginAuthFallbackMixin {
         Accounts.Account account = CobbleAuth.accounts().byCurrentName(normalize(requested)).orElse(null);
         if (account != null
                 && (account.mode == Accounts.Mode.PREMIUM || account.mode == Accounts.Mode.FLOODGATE)) {
-            instance.disconnect(reason);
+            instance.disconnect(account.mode == Accounts.Mode.PREMIUM
+                    ? Messages.kick("premium_unverified")
+                    : Messages.kick("floodgate_only"));
             return;
         }
 

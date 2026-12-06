@@ -69,7 +69,8 @@ public final class FloodgatePolicy {
         if (!CobbleAuth.limiter().allow(effectiveIp)) {
             CobbleAuth.stats().recordRateLimited();
             CobbleAuth.stats().recordFailure("rate_limited");
-            return Decision.deny("rate_limited", "[CobbleAuth] Too many attempts. Wait a moment, then try again.");
+            return Decision.deny("rate_limited",
+                    "Too many login attempts from your connection.\nSolution:\nWait a moment, then try again.");
         }
 
         String fgUuid = identity.uuid().toString();
@@ -87,21 +88,22 @@ public final class FloodgatePolicy {
         if (byXuid != null) {
             CobbleAuth.stats().recordFailure("invalid_mode");
             return Decision.deny("invalid_mode",
-                    "[CobbleAuth] Bedrock XUID is already bound to another UUID.");
+                    "Your Bedrock XUID is already bound to another UUID.\nSolution:\nAsk a server operator to check your Floodgate account.");
         }
         if (byName != null) {
             CobbleAuth.stats().recordFailure("name_taken");
             return Decision.deny("name_taken",
-                    "[CobbleAuth] Bedrock username collides with an existing account: " + fgName);
+                    "Bedrock username collides with an existing account: " + fgName + "\nSolution:\nAsk a server operator to resolve the name conflict.");
         }
         if (CobbleAuth.isReservedName(fgName)) {
             CobbleAuth.stats().recordFailure("name_reserved");
-            return Decision.deny("name_reserved", "[CobbleAuth] Username is reserved: " + fgName);
+            return Decision.deny("name_reserved",
+                    "Username is reserved by the server: " + fgName + "\nSolution:\nAsk a server operator or use another account.");
         }
         if (CobbleAuth.isProbedPremiumNameReserved(fgName)) {
             CobbleAuth.stats().recordFailure("premium_reserved");
             return Decision.deny("premium_reserved",
-                    "[CobbleAuth] Username is reserved for a verified Mojang account: " + fgName);
+                    "Username is reserved for a verified Mojang account: " + fgName + "\nSolution:\nJoin with a Java Mojang account or ask a server operator.");
         }
 
         boolean allowedToBind = !CobbleAuth.whitelistGateEnabled()
@@ -111,7 +113,7 @@ public final class FloodgatePolicy {
                 CobbleAuth.stats().recordRateLimited();
                 CobbleAuth.stats().recordFailure("rate_limited");
                 return Decision.deny("rate_limited",
-                        "[CobbleAuth] Too many account enrollments from this IP. Try again later.");
+                        "Too many account enrollments from this IP.\nSolution:\nWait a while before trying again.");
             }
             try {
                 Accounts.Account created = CobbleAuth.accounts().create(fgName, Accounts.Mode.FLOODGATE, fgUuid);
@@ -148,8 +150,8 @@ public final class FloodgatePolicy {
             return Decision.deny("internal_error", "[CobbleAuth] Failed to save pending Bedrock approval.");
         }
         return Decision.deny("floodgate_pending",
-                "[CobbleAuth] Bedrock (Floodgate) identity verified for " + fgName
-                        + ". Waiting for operator approval (/cobbleauth pending).");
+                "Bedrock (Floodgate) identity verified for " + fgName + ", waiting for approval.\n"
+                        + "Solution:\nAsk a server operator to approve you (/cobbleauth pending).");
     }
 
     private static Decision evaluateExistingUuid(
