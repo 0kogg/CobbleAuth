@@ -86,21 +86,36 @@ The enrollment boundary is the security root — treat it as the most sensitive 
 
 ## Premium path
 
-- On `Login Start`, if the whitelist entry's mode is `premium`, inject vanilla's Encryption Request rather than our custom handshake.
-- Vanilla client performs its own Mojang session join; server calls `hasJoined` and uses the returned profile.
-- Verify the returned profile UUID against the entry's stored Mojang UUID; refresh the stored name on change. Do **not** trust the name/UUID in `Login Start` — both are client-claimed.
-- Premium entries **fail closed** on Mojang errors: retry or queue with a clear kick reason. Never downgrade to key auth; a stolen key must not bypass verification.
-- Short-TTL cache of successful `hasJoined` results (keyed by verified profile) to blunt rate limits and brief failures on our side. Never cache session tokens, never skip encryption. This cannot fix a Mojang-side outage, because the client's own session join fails first.
-- No client mod required for premium players; our login-channel request must be skipped for them entirely.
+Implemented on Fabric:
+
+- Known `KEY` accounts (matched by current name) skip vanilla auth and use the Ed25519 challenge.
+- Known `PREMIUM` accounts and unknown names are forced through vanilla `State.KEY` as a premium probe.
+  The initial login name is only an untrusted routing hint.
+- Vanilla performs its own Mojang session join; server `hasJoined` returns the verified profile.
+  Do **not** trust the name/UUID in `Login Start` — both are client-claimed.
+- Verified profiles are matched by Mojang UUID: existing premium accounts refresh their current
+  name; legacy manually pinned premium rows pin/check on first verified login; unseen UUIDs
+  auto-bind when `whitelist_gate=false` or already vanilla-whitelisted, otherwise they enter the
+  pending-approval queue and are disconnected.
+- If `hasJoined` fails for a non-premium/unknown name, the server delays briefly (configurable
+  `premium_probe_delay_ms`, default 900 ms plus jitter) and falls back to the Fabric key challenge.
+  A small client mixin lets modded cracked clients send `ServerboundKeyPacket` after their local
+  Mojang `joinServer` fails; the server still rejects it in `hasJoined` before fallback.
+- Known premium accounts fail closed on Mojang errors/outages. Never downgrade a bound premium
+  account to key auth; a stolen key must not bypass verification.
+- No client mod required for genuine premium players.
+- Login routing uses current names only, not historical aliases. Renamed premium players are found
+  by verified UUID; renamed key players are found by enrolled public key.
 - Mixed/key servers must run with `enforce-secure-profile=false`. Cracked/modded clients cannot
   present Mojang chat-signing keys; leaving it enabled fails their login/chat for reasons unrelated
   to the Endoauth proof. Startup compat checks should warn (or block in strict mode) if it is on.
 
-## Known flaw: premium mode is preselected by username
+## Resolved on Fabric: premium mode is no longer preselected by username
 
-Current implementation requires an op to pre-authorize the player's exact current username with
-`mode=premium`. If that step is missed, the login falls into the key path and is kicked with
-`requires_mod` (observed in local testing).
+The first implementation required an op to pre-authorize the player's exact current username with
+`mode=premium`. If that step was missed, the login fell into the key path and was kicked with
+`requires_mod` (observed in local testing). Fabric now premium-probes unknown names and binds by
+verified Mojang UUID instead.
 
 Why this is flawed:
 
@@ -110,7 +125,7 @@ Why this is flawed:
 - The response type can leak whether a name is registered for the premium or key path.
 - A cracked player can claim a name before an op registers it as premium.
 
-Fix direction:
+Implemented direction:
 
 - Treat the initial login name only as an untrusted routing hint.
 - For unknown names, run premium verification first (force vanilla `State.KEY`) and bind the account
@@ -127,12 +142,15 @@ Fix direction:
   premium UUID, lock/migrate the mode explicitly, audit it, and invalidate the key path. A failed
   premium probe may fall back to the key challenge only when the name is not reserved by a verified
   premium UUID/account.
-- Until that redesign lands, document manual premium pre-authorization as an operational requirement.
+- Remaining: NeoForge parity/runtime test for this probe flow, and startup compat checks for
+  `enforce-secure-profile` / No Chat Reports presence.
 
 ## Storage
 
 - `config/endoauth/`
+  - config: `endoauth.properties` (`auto_enroll`, `whitelist_gate`, `premium_probe_delay_ms`)
   - accounts: internal ID, mode, current name, aliases, profile UUID, public keys, metadata
+  - pending premium approvals: verified Mojang UUID, name, IP, timestamp
   - audit log: timestamp, actor, action, target, result
   - replay nonces with expiry
   - server identity keypair (generated on first run)
@@ -144,7 +162,9 @@ Custom login-channel messages, unique namespace `endoauth`:
 
 - `challenge` — server → client: nonce, server ID, server identity key, timestamp, signature
 - `proof` — client → server: public key, signed transcript, client version
-- `result` — server → client: accepted/rejected and a **specific** reason (`no key`, `unknown account`, `wrong key`, `not whitelisted`, `key expired`, `requires mod`)
+- `result` — server → client: accepted/rejected and a **specific** reason code
+  (`unknown_key`, `bad_signature`, `not_whitelisted`, `requires_mod`, `rate_limited`, `replay`,
+  `challenge_mismatch`, `name_taken`, `premium_pending`, ...), rendered as a formatted kick message
 
 Distinct kick messages are a requirement, not polish.
 
@@ -163,9 +183,9 @@ Distinct kick messages are a requirement, not polish.
 
 ## Implemented after the first pass
 
-- Premium path: `PremiumLoginMixin` redirects `usesAuthentication()` in `handleHello` for whitelisted
-  premium entries, so vanilla sends its Encryption Request on an offline server and `handleKey`
-  performs `hasJoined`; the Mojang UUID is pinned on first login and enforced afterwards.
+- Premium probe: `PremiumLoginMixin` forces vanilla `State.KEY` for known premium and unknown
+  names, `handleKey` performs `hasJoined`, verified profiles bind by Mojang UUID (auto-bind or
+  pending approval), and failed probes for non-premium names fall back to the key challenge.
 - Stable profile UUID for key accounts: the same mixin replaces the `startClientVerification`
   argument with the account's stored UUID, so renames keep inventories/claims/skins.
 - Encrypted client keys: `KeystoreCrypto` (PBKDF2-HMAC-SHA256 + AES-GCM) with the passphrase from
@@ -173,9 +193,9 @@ Distinct kick messages are a requirement, not polish.
 - Vanilla whitelist sync: Fabric authorize/unauthorize mirror into `UserWhiteList`, and the login
   mixin re-syncs the effective profile before `canPlayerLogin`, so a `white-list=true` server does
   not second-guess a successful Endoauth proof.
-- Runtime verification (Fabric): local heads-up client/server smoke test passed for commands,
-  first-device enrollment, repeat key login, in-game join, whitelist auto-sync, and premium
-  `hasJoined` login with UUID pinning.
+- Runtime verification (Fabric): local client/server smoke tests passed for commands, manual and
+  automatic first-device enrollment, renamed-key fallback, repeat key login, in-game join,
+  whitelist auto-sync, premium pending approval, and premium auto-bind with the gate off.
 
 ## Deferred
 

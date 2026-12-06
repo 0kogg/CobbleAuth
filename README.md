@@ -29,23 +29,29 @@ whitelist gate. Previously authorized accounts always work.
 
 ## Current state
 
-- Loader-agnostic core: Ed25519 crypto, account store, audit log, replay cache, rate limiter, verifier.
+- Loader-agnostic core: Ed25519 crypto, account store, pending premium approvals, audit log,
+  replay cache, rate limiter, verifier, and runtime config (`auto_enroll`, `whitelist_gate`,
+  `premium_probe_delay_ms`).
 - Fabric: full `challenge → proof → result` login handshake with challenge binding, client device
-  keystore, per-address server fingerprint pinning (TOFU, hard-fail on change), and the login-phase trace mixin.
-- NeoForge: configuration-phase login adapter implemented; not yet runtime-tested end to end.
-- 13 unit tests for Ed25519 crypto, verifier logic, and keystore encryption (`./gradlew test`).
-- Owner commands and first-device enrollment are implemented. Authorization also syncs
-  authorization/removal with vanilla's whitelist so `white-list=true` servers do not block
-  Endoauth-authorized players after a successful proof.
-- Premium path (vanilla encryption + `hasJoined` forced on offline servers), stable profile
-  UUID across renames via `PremiumLoginMixin`, and passphrase-protected client keys via
-  `ENDOAUTH_KEYSTORE_PASSPHRASE` (PBKDF2 + AES-GCM; plaintext fallback with a warning) are implemented.
+  keystore, per-address server fingerprint pinning (TOFU, hard-fail on change), pretty kick
+  messages, and owner commands (`authorize`, `pending`, `approve`, `devices`, `revoke`, etc.).
+- Automatic by default: first key devices auto-enroll and first verified premium UUIDs auto-bind
+  unless the operator enables `whitelist_gate=true`. With the gate on, Fabric checks the vanilla
+  whitelist for auto-enrollment and only auto-binds premium UUIDs already whitelisted; other
+  verified premium UUIDs land in `/endoauth pending`.
+- Premium probe: known key accounts skip vanilla auth; known premium accounts and unknown names
+  are forced through vanilla `State.KEY`. A verified Mojang profile is matched by UUID; a failed
+  probe for a non-premium name falls back to the key challenge after a randomized delay.
+- Stable profile UUID across renames via `PremiumLoginMixin`; authorization also syncs with
+  vanilla's whitelist so `white-list=true` servers do not block Endoauth-authorized players.
+- Passphrase-protected client keys via `ENDOAUTH_KEYSTORE_PASSPHRASE` (PBKDF2 + AES-GCM;
+  plaintext fallback with a warning).
+- NeoForge: configuration-phase login adapter implemented and compiling; not yet runtime-tested
+  end to end, and premium-probe parity still needs verification there.
+- 14 unit tests for Ed25519 crypto, verifier/enrollment logic, and keystore encryption
+  (`./gradlew test`).
 
-Fabric was smoke-tested locally on 2026-12-06: commands, first-device enrollment, repeat key
-login, in-game join, vanilla whitelist auto-sync, and premium `hasJoined` login with UUID
-pinning all worked.
-
-Known flaw: premium accounts currently must be manually pre-authorized by exact username.
-That manual premium-by-name step is tracked as a fix-list item in [DESIGN.md](DESIGN.md) and
-[V1.md](V1.md); mode should eventually be bound to the verified Mojang UUID, not a typed name.
+Fabric was smoke-tested locally on 2026-12-06: commands, manual and automatic first-device
+enrollment, renamed key fallback, repeat key login, in-game join, vanilla whitelist auto-sync,
+premium pending approval, and premium auto-bind with the whitelist gate off all worked.
 
