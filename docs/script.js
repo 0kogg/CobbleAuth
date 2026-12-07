@@ -374,6 +374,8 @@
   }
 
   function initActiveNav() {
+    const brandLink = document.querySelector('.brand[href="#top"]');
+
     function syncFromHash() {
       const hash = window.location.hash;
       if (hash === "#top") {
@@ -383,6 +385,15 @@
       } else {
         setNavCurrent(hash);
       }
+    }
+
+    if (brandLink) {
+      brandLink.addEventListener("click", function () {
+        if (window.location.hash === "#top") {
+          window.scrollTo({ top: 0 });
+        }
+        setNavCurrent("");
+      });
     }
 
     window.addEventListener("hashchange", syncFromHash);
@@ -427,7 +438,6 @@
 
   function initThemeToggle() {
     if (!themeToggle) return;
-    const labelEl = themeToggle.querySelector(".theme-label");
     const lightMeta = document.querySelector('meta[name="theme-color"][media*="light"]');
     const darkMeta = document.querySelector('meta[name="theme-color"][media*="dark"]');
 
@@ -449,7 +459,7 @@
       const display = normalized.charAt(0).toUpperCase() + normalized.slice(1);
       themeToggle.dataset.themeMode = normalized;
       themeToggle.setAttribute("aria-label", "Theme: " + display);
-      if (labelEl) labelEl.textContent = display;
+      themeToggle.setAttribute("title", "Theme: " + display + " (click to switch)");
     }
 
     const stored = readStorage(window.localStorage, THEME_KEY);

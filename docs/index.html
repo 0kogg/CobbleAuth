@@ -25,7 +25,7 @@
 		<link rel="stylesheet" href="styles.css">
 		<script src="script.js" defer></script>
 	</head>
-	<body>
+	<body id="top">
 		<a class="skip-link" href="#download">Skip to download</a>
 
 		<header>
@@ -39,7 +39,7 @@
 					<a href="#setup">Setup</a>
 					<a href="https://github.com/0kogg/CobbleAuth/releases" target="_blank" rel="noopener noreferrer">Releases</a>
 					<a href="https://github.com/0kogg/CobbleAuth" target="_blank" rel="noopener noreferrer">GitHub</a>
-					<button type="button" id="theme-toggle" class="theme-toggle" data-theme-mode="auto" aria-label="Theme: Auto" title="Switch color theme (Auto / Light / Dark)">
+					<button type="button" id="theme-toggle" class="theme-toggle" data-theme-mode="auto" aria-label="Theme: Auto" title="Theme: Auto (click to switch)">
 						<svg class="icon-auto" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							<rect x="3" y="4" width="18" height="12" rx="2"/>
 							<path d="M8 20h8M12 16v4"/>
@@ -51,13 +51,12 @@
 						<svg class="icon-dark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
 						</svg>
-						<span class="theme-label">Auto</span>
 					</button>
 				</nav>
 			</div>
 		</header>
 
-		<main id="top">
+		<main>
 			<div class="hero">
 				<img class="hero-logo" src="icon.svg" alt="" width="64" height="64">
 				<h1>CobbleAuth</h1>
@@ -141,14 +140,24 @@
 				<div class="setup-part">
 					<h3 id="client-setup" class="subsection">Client</h3>
 					<div class="note">
-						<strong>Mojang or Bedrock player?</strong> No client mod is needed&mdash;just join the server. Mojang (Premium) accounts verify automatically, and Bedrock players verify through Geyser + Floodgate.
+						<svg class="callout-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<circle cx="12" cy="12" r="10"/>
+							<line x1="12" y1="16" x2="12" y2="12"/>
+							<circle cx="12" cy="8" r="0.5" fill="currentColor"/>
+						</svg>
+						<div><strong>Mojang or Bedrock player?</strong> No client mod is needed&mdash;just join the server. Mojang (Premium) accounts verify automatically, and Bedrock players verify through Geyser + Floodgate.</div>
 					</div>
 					<ol class="steps">
 						<li>Drop the CobbleAuth jar into your client&rsquo;s <code>mods/</code> folder (+ Fabric API on Fabric).</li>
 						<li>Join the server&mdash;your local device key is created and enrolled automatically on first connect.</li>
 					</ol>
 					<div class="caution">
-						<strong>Caution:</strong> never share <code>config/client.key</code> or <code>cobbleauth-DoNotCopyThisFolder/</code>&mdash;anyone with your key can sign in as you.
+						<svg class="callout-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+							<line x1="12" y1="9" x2="12" y2="13"/>
+							<circle cx="12" cy="17" r="0.5" fill="currentColor"/>
+						</svg>
+						<div><strong>Caution:</strong> never share <code>config/client.key</code> or <code>cobbleauth-DoNotCopyThisFolder/</code>&mdash;anyone with your key can sign in as you.</div>
 					</div>
 				</div>
 
@@ -167,7 +176,12 @@ enforce-secure-profile=false</pre>
 						<li><em>(Optional)</em> Enable a whitelist with <code>/cawhitelist on</code> and allow players with <code>/cawhitelist add &lt;player&gt;</code>.</li>
 					</ol>
 					<div class="caution">
-						<strong>Caution:</strong> never share <code>config/server.key</code>&mdash;keep it out of public backups or shared server packs.
+						<svg class="callout-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+							<line x1="12" y1="9" x2="12" y2="13"/>
+							<circle cx="12" cy="17" r="0.5" fill="currentColor"/>
+						</svg>
+						<div><strong>Caution:</strong> never share <code>config/server.key</code>&mdash;keep it out of public backups or shared server packs.</div>
 					</div>
 				</div>
 			</section>
