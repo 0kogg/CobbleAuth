@@ -65,48 +65,72 @@
 
 			<div id="download" class="download-card">
 				<div class="download-top">
-					<h2>Download CobbleAuth</h2>
+					<h2>Download</h2>
 					<select id="release-select" aria-label="Release version">
 						<option value="v1.0.0">v1.0.0</option>
 					</select>
 				</div>
 
-				<div class="selectors">
-					<label>
-						Loader
-						<select id="loader-select">
-							<option value="fabric">Fabric</option>
-							<option value="neoforge">NeoForge</option>
-						</select>
-					</label>
-					<label>
-						Minecraft
-						<select id="mc-select">
+				<div class="download-actions">
+					<div class="segmented" id="loader-group" role="radiogroup" aria-label="Mod loader">
+						<label class="seg-option">
+							<input type="radio" name="loader" value="fabric" checked>
+							<span>Fabric</span>
+						</label>
+						<label class="seg-option">
+							<input type="radio" name="loader" value="neoforge">
+							<span>NeoForge</span>
+						</label>
+					</div>
+
+					<label class="mc-picker">
+						<span class="mc-picker-label">MC</span>
+						<select id="mc-select" aria-label="Minecraft version">
 							<option value="26.3">26.3</option>
 							<option value="26.2">26.2</option>
 							<option value="26.1.2">26.1.2</option>
 						</select>
 					</label>
+
+					<a id="download-btn" class="btn" href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.3.jar" title="cobbleauth-fabric-1.0.0+26.3.jar">
+						<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+							<polyline points="7 10 12 15 17 10"/>
+							<line x1="12" y1="15" x2="12" y2="3"/>
+						</svg>
+						<span id="download-btn-text">Download for Fabric 26.3</span>
+					</a>
 				</div>
 
-				<a id="download-btn" class="btn" href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.3.jar" title="cobbleauth-fabric-1.0.0+26.3.jar">
-					<svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-						<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-						<polyline points="7 10 12 15 17 10"/>
-						<line x1="12" y1="15" x2="12" y2="3"/>
-					</svg>
-					<span id="download-btn-text">Download for Fabric 26.3</span>
-				</a>
+				<div class="artifact-bar">
+					<div id="asset-meta" class="asset-meta">
+						<code class="asset-filename">cobbleauth-fabric-1.0.0+26.3.jar</code>
+					</div>
+					<div class="artifact-links">
+						<a id="checksums-link" href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a>
+						<span class="meta-sep" aria-hidden="true">·</span>
+						<a id="release-link" href="https://github.com/0kogg/CobbleAuth/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer">Release notes</a>
+					</div>
+				</div>
 
-				<p class="meta">
-					<span id="dep-line" aria-live="polite">Requires Java 25+, Fabric Loader &ge;0.18.4, and Fabric API.</span>
-					<span id="recommended-line">Recommended client mods: <a href="https://modrinth.com/mod/cloth-config" target="_blank" rel="noopener noreferrer">Cloth Config</a> &amp; <a href="https://modrinth.com/mod/modmenu" target="_blank" rel="noopener noreferrer">Mod Menu</a>.</span><br>
-					<span id="asset-meta" class="asset-meta"></span><a id="checksums-link" href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a> ·
-					<a id="release-link" href="https://github.com/0kogg/CobbleAuth/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer">Release notes</a>
-				</p>
+				<dl class="compat-list">
+					<div class="compat-row">
+						<dt>Requires</dt>
+						<dd id="dep-line" aria-live="polite">Java 25+, Fabric Loader &ge;0.18.4, and Fabric API.</dd>
+					</div>
+					<div class="compat-row">
+						<dt>Recommended</dt>
+						<dd id="recommended-line"><a href="https://modrinth.com/mod/cloth-config" target="_blank" rel="noopener noreferrer">Cloth Config</a> &amp; <a href="https://modrinth.com/mod/modmenu" target="_blank" rel="noopener noreferrer">Mod Menu</a> (client mods).</dd>
+					</div>
+				</dl>
 
-				<details>
-					<summary>All builds for <span id="table-version">v1.0.0</span></summary>
+				<details class="builds-drawer">
+					<summary>
+						<span>All builds for <span id="table-version">v1.0.0</span></span>
+						<svg class="drawer-chevron" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<polyline points="6 9 12 15 18 9"/>
+						</svg>
+					</summary>
 					<div class="table-wrap">
 						<table>
 							<thead>
@@ -115,7 +139,7 @@
 							<tbody id="matrix-body">
 								<tr>
 									<td>26.3</td>
-									<td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.3.jar" title="cobbleauth-fabric-1.0.0+26.3.jar" aria-label="Download cobbleauth-fabric-1.0.0+26.3.jar">Download .jar</a></td>
+									<td class="selected-build"><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.3.jar" title="cobbleauth-fabric-1.0.0+26.3.jar" aria-label="Download cobbleauth-fabric-1.0.0+26.3.jar" aria-current="true">Download .jar</a></td>
 									<td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-neoforge-1.0.0+26.3.jar" title="cobbleauth-neoforge-1.0.0+26.3.jar" aria-label="Download cobbleauth-neoforge-1.0.0+26.3.jar">Download .jar</a></td>
 								</tr>
 								<tr>
