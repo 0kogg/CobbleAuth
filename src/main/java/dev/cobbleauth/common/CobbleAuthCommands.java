@@ -40,6 +40,29 @@ public final class CobbleAuthCommands {
             (ctx, builder) -> SharedSuggestionProvider.suggest(
                     CobbleAuth.accounts().all().stream().map(a -> a.name), builder);
 
+    private static final SuggestionProvider<CommandSourceStack> PENDING_SUGGESTIONS =
+            (ctx, builder) -> SharedSuggestionProvider.suggest(
+                    CobbleAuth.pendingApprovals().all().stream().map(PendingApprovals.PendingApproval::name),
+                    builder);
+
+    private static final SuggestionProvider<CommandSourceStack> ACCOUNT_OR_PENDING_SUGGESTIONS =
+            (ctx, builder) -> {
+                List<String> names = new ArrayList<>();
+                for (Accounts.Account a : CobbleAuth.accounts().all()) {
+                    names.add(a.name);
+                }
+                for (PendingApprovals.PendingApproval p : CobbleAuth.pendingApprovals().all()) {
+                    names.add(p.name());
+                }
+                return SharedSuggestionProvider.suggest(names, builder);
+            };
+
+    private static final SuggestionProvider<CommandSourceStack> ONLINE_PLAYER_SUGGESTIONS =
+            (ctx, builder) -> SharedSuggestionProvider.suggest(
+                    ctx.getSource().getServer().getPlayerList().getPlayers().stream()
+                            .map(ServerPlayer::getScoreboardName),
+                    builder);
+
     private static final SuggestionProvider<CommandSourceStack> WHITELIST_SUGGESTIONS =
             (ctx, builder) -> SharedSuggestionProvider.suggest(
                     List.of(ctx.getSource().getServer().getPlayerList().getWhiteListNames()), builder);
@@ -97,6 +120,7 @@ public final class CobbleAuthCommands {
                         .then(literal("authorize")
                                 .requires(hasPermission(LEVEL_OWNERS))
                                 .then(argument("name", StringArgumentType.word())
+                                        .suggests(ONLINE_PLAYER_SUGGESTIONS)
                                         .executes(ctx -> authorize(
                                                 ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "name"),
@@ -139,7 +163,7 @@ public final class CobbleAuthCommands {
                         .then(literal("info")
                                 .requires(hasPermission(LEVEL_OWNERS))
                                 .then(argument("target", StringArgumentType.word())
-                                        .suggests(ACCOUNT_SUGGESTIONS)
+                                        .suggests(ACCOUNT_OR_PENDING_SUGGESTIONS)
                                         .executes(ctx -> info(
                                                 ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "target")))))
@@ -149,12 +173,14 @@ public final class CobbleAuthCommands {
                         .then(literal("approve")
                                 .requires(hasPermission(LEVEL_OWNERS))
                                 .then(argument("target", StringArgumentType.word())
+                                        .suggests(PENDING_SUGGESTIONS)
                                         .executes(ctx -> approve(
                                                 ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "target")))))
                         .then(literal("deny")
                                 .requires(hasPermission(LEVEL_OWNERS))
                                 .then(argument("target", StringArgumentType.word())
+                                        .suggests(PENDING_SUGGESTIONS)
                                         .executes(ctx -> deny(
                                                 ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "target")))))
@@ -425,13 +451,15 @@ public final class CobbleAuthCommands {
     private static int help(CommandSourceStack source) {
         boolean isOwner = hasPermission(LEVEL_OWNERS).test(source);
         if (!isOwner) {
-            MutableComponent out = Messages.chat(Component.literal("Your Commands").withStyle(ChatFormatting.BOLD))
+            MutableComponent out = Messages.chat(Component.literal("Your Account").withStyle(ChatFormatting.BOLD))
                     .append("\n  ").append(runAction("[My Devices]", "/cobbleauth mydevices",
                             "View your registered devices", ChatFormatting.AQUA))
-                    .append("  ").append(runAction("[Recovery Codes]", "/cobbleauth mydevices recovery",
+                    .append(" ").append(runAction("[Recovery Codes]", "/cobbleauth mydevices recovery",
                             "Generate one-time backup recovery codes", ChatFormatting.GOLD))
-                    .append("\n  ").append(Component.literal("/cobbleauth mydevices label <#> <name>").withStyle(ChatFormatting.GRAY))
-                    .append("\n  ").append(Component.literal("/cobbleauth mydevices revoke <#> [confirm]").withStyle(ChatFormatting.GRAY));
+                    .append(" ").append(suggestAction("[Label]", "/cobbleauth mydevices label 1 ",
+                            "Label one of your devices", ChatFormatting.GREEN))
+                    .append(" ").append(suggestAction("[Revoke]", "/cobbleauth mydevices revoke ",
+                            "Revoke a registered device", ChatFormatting.RED));
             source.sendSuccess(() -> out, false);
             return 1;
         }
@@ -516,12 +544,14 @@ public final class CobbleAuthCommands {
                 }
             }
             List<Accounts.DeviceInfo> devs = CobbleAuth.accounts().devices(account);
-            out.append("\n  ").append(Component.literal("Devices (" + devs.size() + "):").withStyle(ChatFormatting.GRAY));
-            for (int i = 0; i < devs.size(); i++) {
-                int idx = i + 1;
-                out.append("\n    ").append(formatDeviceRow(idx, devs.get(i), false))
-                        .append(" ").append(suggestAction("[Revoke]", "/cobbleauth revoke " + account.name + " " + idx,
-                                "Revoke device #" + idx, ChatFormatting.RED));
+            if (account.mode == Accounts.Mode.KEY || !devs.isEmpty()) {
+                out.append("\n  ").append(Component.literal("Devices (" + devs.size() + "):").withStyle(ChatFormatting.GRAY));
+                for (int i = 0; i < devs.size(); i++) {
+                    int idx = i + 1;
+                    out.append("\n    ").append(formatDeviceRow(idx, devs.get(i), false))
+                            .append(" ").append(suggestAction("[Revoke]", "/cobbleauth revoke " + account.name + " " + idx,
+                                    "Revoke device #" + idx, ChatFormatting.RED));
+                }
             }
             source.sendSuccess(() -> out, false);
             return 1;
@@ -1215,9 +1245,40 @@ public final class CobbleAuthCommands {
         var report = CobbleAuth.compatReport();
         if (report == null) {
             source.sendSuccess(() -> Messages.chatMuted("Compatibility report is not ready yet."), false);
-        } else {
-            source.sendSuccess(() -> Messages.chat(report.format()), false);
+            return 1;
         }
+        int errors = report.errorCount();
+        int warnings = report.warningCount();
+        ChatFormatting verdictColor = errors > 0
+                ? ChatFormatting.RED
+                : (warnings > 0 ? ChatFormatting.YELLOW : ChatFormatting.GREEN);
+        String verdictText = errors > 0
+                ? errors + " issue(s) to fix"
+                : (warnings > 0 ? warnings + " warning(s)" : "Ready");
+
+        MutableComponent out = Messages.chat(
+                Component.literal("Compatibility: ").withStyle(ChatFormatting.WHITE)
+                        .append(Component.literal(verdictText).withStyle(style -> style
+                                .withColor(verdictColor)
+                                .withBold(true)
+                                .withHoverEvent(new HoverEvent.ShowText(Component.literal(report.format()))))))
+                .append("\n  ").append(Component.literal("Server mode: ").withStyle(ChatFormatting.GRAY))
+                .append(Component.literal(report.onlineMode() ? "Mojang-only" : "Mixed / Offline Key")
+                        .withStyle(report.onlineMode() ? ChatFormatting.YELLOW : ChatFormatting.GREEN))
+                .append(Component.literal(" · Secure profile: ").withStyle(ChatFormatting.GRAY))
+                .append(Component.literal(report.enforceSecureProfile() ? "on" : "off")
+                        .withStyle(report.enforceSecureProfile() && !report.onlineMode() ? ChatFormatting.YELLOW : ChatFormatting.WHITE))
+                .append(Component.literal(" · Floodgate: ").withStyle(ChatFormatting.GRAY))
+                .append(Component.literal(report.floodgatePresent() ? "yes" : "no").withStyle(ChatFormatting.WHITE));
+
+        for (CompatScan.Finding f : report.findings()) {
+            if (f.severity() == CompatScan.Severity.ERROR || f.severity() == CompatScan.Severity.WARN) {
+                ChatFormatting fColor = f.severity() == CompatScan.Severity.ERROR ? ChatFormatting.RED : ChatFormatting.YELLOW;
+                out.append("\n  ").append(Component.literal("• ").withStyle(fColor))
+                        .append(Component.literal(f.detail()).withStyle(ChatFormatting.WHITE));
+            }
+        }
+        source.sendSuccess(() -> out, false);
         return 1;
     }
 
