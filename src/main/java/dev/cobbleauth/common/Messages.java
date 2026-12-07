@@ -49,14 +49,48 @@ public final class Messages {
         return message;
     }
 
-    private static Component header() {
+    public static Component prefix() {
+        return Component.empty().append(header()).append(" ");
+    }
+
+    public static MutableComponent chat(String text) {
+        return Component.empty()
+                .append(prefix())
+                .append(Component.literal(text == null ? "" : text).withStyle(ChatFormatting.WHITE));
+    }
+
+    public static MutableComponent chat(Component body) {
+        return Component.empty()
+                .append(prefix())
+                .append(body);
+    }
+
+    public static MutableComponent chatMuted(String text) {
+        return Component.empty()
+                .append(prefix())
+                .append(Component.literal(text == null ? "" : text).withStyle(ChatFormatting.GRAY));
+    }
+
+    public static MutableComponent chatWarn(String text) {
+        return Component.empty()
+                .append(prefix())
+                .append(Component.literal(text == null ? "" : text).withStyle(ChatFormatting.YELLOW));
+    }
+
+    public static MutableComponent chatError(String text) {
+        return Component.empty()
+                .append(prefix())
+                .append(Component.literal(text == null ? "" : text).withStyle(ChatFormatting.RED));
+    }
+
+    public static Component header() {
         String text = "[CobbleAuth]";
-        int startR = 56;
-        int startG = 189;
-        int startB = 248;
-        int endR = 148;
-        int endG = 163;
-        int endB = 184;
+        int startR = 85;
+        int startG = 255;
+        int startB = 85;
+        int endR = 62;
+        int endG = 196;
+        int endB = 118;
         MutableComponent component = Component.empty();
         for (int i = 0; i < text.length(); i++) {
             float ratio = text.length() == 1 ? 0.0f : (float) i / (float) (text.length() - 1);

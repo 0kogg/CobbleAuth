@@ -51,7 +51,8 @@ public final class CobbleAuthConfig {
             "min_client_version",
             "proxy_forwarding",
             "proxy_public_key",
-            "proxy_max_skew_seconds");
+            "proxy_max_skew_seconds",
+            "notify_enrollments_in_chat");
 
     public record Values(
             boolean autoEnroll,
@@ -88,7 +89,8 @@ public final class CobbleAuthConfig {
             String minClientVersion,
             String proxyForwarding,
             String proxyPublicKey,
-            int proxyMaxSkewSeconds) {
+            int proxyMaxSkewSeconds,
+            boolean notifyEnrollmentsInChat) {
 
         public static Values defaults() {
             return new Values(
@@ -126,7 +128,8 @@ public final class CobbleAuthConfig {
                     "",
                     "off",
                     "",
-                    30);
+                    30,
+                    false);
         }
     }
 
@@ -161,6 +164,15 @@ public final class CobbleAuthConfig {
 
     /** Persists {@code whitelist_gate} in {@code cobbleauth.properties} while keeping existing settings. */
     public static void setWhitelistGate(Path directory, boolean enabled) throws IOException {
+        setProperty(directory, "whitelist_gate", Boolean.toString(enabled));
+    }
+
+    /** Persists {@code notify_enrollments_in_chat} in {@code cobbleauth.properties} while keeping existing settings. */
+    public static void setNotifyEnrollmentsInChat(Path directory, boolean enabled) throws IOException {
+        setProperty(directory, "notify_enrollments_in_chat", Boolean.toString(enabled));
+    }
+
+    private static void setProperty(Path directory, String key, String value) throws IOException {
         if (directory == null) {
             return;
         }
@@ -172,7 +184,7 @@ public final class CobbleAuthConfig {
                 props.load(in);
             }
         }
-        props.setProperty("whitelist_gate", Boolean.toString(enabled));
+        props.setProperty(key, value);
         StorageFiles.storePropertiesAtomic(file, props, "CobbleAuth configuration");
     }
 
@@ -223,7 +235,8 @@ public final class CobbleAuthConfig {
                 props.getProperty("min_client_version", def.minClientVersion()).trim(),
                 parseEnumString(props, "proxy_forwarding", def.proxyForwarding(), Set.of("off", "verify"), log),
                 props.getProperty("proxy_public_key", def.proxyPublicKey()).trim(),
-                parseIntInRange(props, "proxy_max_skew_seconds", def.proxyMaxSkewSeconds(), 5, 300, log));
+                parseIntInRange(props, "proxy_max_skew_seconds", def.proxyMaxSkewSeconds(), 5, 300, log),
+                parseBoolean(props, "notify_enrollments_in_chat", def.notifyEnrollmentsInChat(), log));
     }
 
     private static Properties defaultProperties() {
@@ -264,6 +277,7 @@ public final class CobbleAuthConfig {
         defaults.setProperty("proxy_forwarding", d.proxyForwarding());
         defaults.setProperty("proxy_public_key", d.proxyPublicKey());
         defaults.setProperty("proxy_max_skew_seconds", Integer.toString(d.proxyMaxSkewSeconds()));
+        defaults.setProperty("notify_enrollments_in_chat", Boolean.toString(d.notifyEnrollmentsInChat()));
         return defaults;
     }
 

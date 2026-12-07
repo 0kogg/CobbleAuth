@@ -160,7 +160,8 @@ public final class CobbleAuth {
                 + "\n  pending_ttl_hours=" + config.pendingTtlHours()
                 + "\n  min_client_version=" + (config.minClientVersion().isEmpty() ? "<unset>" : config.minClientVersion())
                 + "\n  webhook_format=" + config.webhookFormat()
-                + "\n  proxy_forwarding=" + config.proxyForwarding();
+                + "\n  proxy_forwarding=" + config.proxyForwarding()
+                + "\n  notify_enrollments_in_chat=" + config.notifyEnrollmentsInChat();
     }
 
     public static void shutdown() {
@@ -197,6 +198,18 @@ public final class CobbleAuth {
             throw new IllegalStateException("CobbleAuth config directory not initialized");
         }
         CobbleAuthConfig.setWhitelistGate(configDirectory, enabled);
+        loadConfig(configDirectory);
+    }
+
+    public static boolean notifyEnrollmentsInChat() {
+        return config.notifyEnrollmentsInChat();
+    }
+
+    public static synchronized void setNotifyEnrollmentsInChat(boolean enabled) throws IOException {
+        if (configDirectory == null) {
+            throw new IllegalStateException("CobbleAuth config directory not initialized");
+        }
+        CobbleAuthConfig.setNotifyEnrollmentsInChat(configDirectory, enabled);
         loadConfig(configDirectory);
     }
 
