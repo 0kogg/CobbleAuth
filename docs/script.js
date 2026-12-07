@@ -5,7 +5,8 @@
   const DEFAULT_MC_VERSIONS = ["26.3", "26.2", "26.1.2"];
   const RELEASES_URL = "https://github.com/" + REPO + "/releases";
   const MODRINTH_URL = "https://modrinth.com/mod/";
-  const RELEASE_CACHE_KEY = "cobbleauth-releases-v1";
+  const LEGACY_RELEASE_CACHE_KEY = "cobbleauth-releases-v1";
+  const RELEASE_CACHE_KEY = "cobbleauth-releases-v2";
   const PREFS_KEY = "cobbleauth-prefs-v1";
   const THEME_KEY = "cobbleauth-theme";
   const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -152,11 +153,16 @@
   }
 
   function loadCachedReleases() {
+    removeStorage(window.sessionStorage, LEGACY_RELEASE_CACHE_KEY);
     const raw = readStorage(window.sessionStorage, RELEASE_CACHE_KEY);
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed.ts !== "number") return null;
+      if (Date.now() - parsed.ts >= CACHE_TTL_MS) {
+        removeStorage(window.sessionStorage, RELEASE_CACHE_KEY);
+        return null;
+      }
       const valid = filterValidReleases(parsed.data);
       if (valid.length === 0) return null;
       return {
@@ -335,12 +341,15 @@
     });
     releaseSelect.replaceChildren(fragment);
     if (
+      userSelectedRelease &&
       previousSelection &&
       releases.some(function (rel) {
         return rel.tag_name === previousSelection;
       })
     ) {
       releaseSelect.value = previousSelection;
+    } else if (releases.length > 0) {
+      releaseSelect.value = String(releases[0].tag_name || "");
     }
   }
 
@@ -560,17 +569,36 @@
     });
   }
 
+  function releasesSignature(list) {
+    return (list || [])
+      .map(function (r) {
+        const names = (r.assets || [])
+          .map(function (a) {
+            return a && a.name ? a.name : "";
+          })
+          .join(",");
+        return String(r.tag_name || "") + ":" + names;
+      })
+      .join("|");
+  }
+
   async function refreshReleases() {
     try {
-      const res = await fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=10");
+      const res = await fetch(
+        "https://api.github.com/repos/" + REPO + "/releases?per_page=10",
+        { cache: "no-store" }
+      );
       if (!res.ok) return;
       const data = await res.json();
       const valid = filterValidReleases(data);
       if (valid.length === 0) return;
+      const changed = releasesSignature(valid) !== releasesSignature(releases);
       releases = valid;
       saveCachedReleases(valid);
-      populateReleases();
-      render();
+      if (changed) {
+        populateReleases();
+        render();
+      }
     } catch (_err) {
       // Keep fallback or cached release metadata if offline or rate-limited.
     }
@@ -578,6 +606,7 @@
 
   const cached = loadCachedReleases();
   let releases = cached ? cached.releases : FALLBACK;
+  let userSelectedRelease = false;
 
   const prefs = loadPrefs();
   if (prefs && (prefs.loader === "fabric" || prefs.loader === "neoforge")) {
@@ -585,6 +614,7 @@
   }
 
   releaseSelect.addEventListener("change", function () {
+    userSelectedRelease = true;
     render();
   });
   loaderInputs.forEach(function (input) {
@@ -604,7 +634,5 @@
   populateReleases();
   render(prefs && typeof prefs.mc === "string" ? prefs.mc : null);
 
-  if (!cached || !cached.fresh) {
-    refreshReleases();
-  }
+  refreshReleases();
 })();
