@@ -1,0 +1,551 @@
+(function () {
+  "use strict";
+
+  const REPO = "0kogg/CobbleAuth";
+  const DEFAULT_MC_VERSIONS = ["26.3", "26.2", "26.1.2"];
+  const RELEASES_URL = "https://github.com/" + REPO + "/releases";
+  const MODRINTH_URL = "https://modrinth.com/mod/";
+  const RELEASE_CACHE_KEY = "cobbleauth-releases-v1";
+  const PREFS_KEY = "cobbleauth-prefs-v1";
+  const THEME_KEY = "cobbleauth-theme";
+  const CACHE_TTL_MS = 10 * 60 * 1000;
+  const THEME_MODES = ["auto", "light", "dark"];
+  const FALLBACK = [
+    {
+      tag_name: "v1.0.0",
+      prerelease: false,
+      html_url: RELEASES_URL + "/tag/v1.0.0",
+      assets: [
+        "cobbleauth-fabric-1.0.0+26.3.jar",
+        "cobbleauth-fabric-1.0.0+26.2.jar",
+        "cobbleauth-fabric-1.0.0+26.1.2.jar",
+        "cobbleauth-neoforge-1.0.0+26.3.jar",
+        "cobbleauth-neoforge-1.0.0+26.2.jar",
+        "cobbleauth-neoforge-1.0.0+26.1.2.jar",
+        "SHA256SUMS.txt"
+      ].map(function (name) {
+        return {
+          name: name,
+          browser_download_url: RELEASES_URL + "/download/v1.0.0/" + name
+        };
+      })
+    }
+  ];
+
+  const releaseSelect = document.getElementById("release-select");
+  const loaderSelect = document.getElementById("loader-select");
+  const mcSelect = document.getElementById("mc-select");
+  const downloadBtn = document.getElementById("download-btn");
+  const downloadBtnText = document.getElementById("download-btn-text");
+  const depLine = document.getElementById("dep-line");
+  const recommendedLine = document.getElementById("recommended-line");
+  const assetMeta = document.getElementById("asset-meta");
+  const checksumsLink = document.getElementById("checksums-link");
+  const releaseLink = document.getElementById("release-link");
+  const tableVersion = document.getElementById("table-version");
+  const matrixBody = document.getElementById("matrix-body");
+  const themeToggle = document.getElementById("theme-toggle");
+  const copyButtons = Array.from(document.querySelectorAll(".copy-btn[data-copy-target]"));
+  const navAnchors = Array.from(document.querySelectorAll('.nav-links a[href^="#"]'));
+
+  function readStorage(storage, key) {
+    try {
+      return storage ? storage.getItem(key) : null;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function writeStorage(storage, key, value) {
+    try {
+      if (storage) storage.setItem(key, value);
+    } catch (_err) {
+      // Ignore storage quota / privacy mode restrictions.
+    }
+  }
+
+  function removeStorage(storage, key) {
+    try {
+      if (storage) storage.removeItem(key);
+    } catch (_err) {
+      // Ignore privacy mode restrictions.
+    }
+  }
+
+  function safeUrl(rawUrl, fallbackUrl) {
+    try {
+      const parsed = new URL(rawUrl, RELEASES_URL);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed.href;
+      }
+    } catch (_err) {
+      // Ignore malformed URLs and fall back below.
+    }
+    return fallbackUrl;
+  }
+
+  function compareVersions(a, b) {
+    const pa = String(a).split(".").map(function (n) {
+      return parseInt(n, 10) || 0;
+    });
+    const pb = String(b).split(".").map(function (n) {
+      return parseInt(n, 10) || 0;
+    });
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const da = pa[i] || 0;
+      const db = pb[i] || 0;
+      if (da !== db) return db - da;
+    }
+    return String(b).localeCompare(String(a));
+  }
+
+  function extractMcVersions(rel) {
+    const found = new Set();
+    (rel.assets || []).forEach(function (a) {
+      if (!a || typeof a.name !== "string") return;
+      if (!a.name.endsWith(".jar") || a.name.endsWith("-sources.jar")) return;
+      const match = a.name.match(/\+([0-9]+(?:\.[0-9]+)*)\.jar$/);
+      if (match) {
+        found.add(match[1]);
+      }
+    });
+    if (found.size === 0) return DEFAULT_MC_VERSIONS.slice();
+    return Array.from(found).sort(compareVersions);
+  }
+
+  function formatBytes(bytes) {
+    if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return "";
+    if (bytes >= 1024 * 1024) {
+      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    }
+    return Math.max(1, Math.round(bytes / 1024)) + " KB";
+  }
+
+  function formatDate(iso) {
+    if (typeof iso !== "string" || !iso) return "";
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return "";
+    try {
+      return parsed.toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric"
+      });
+    } catch (_err) {
+      return iso.slice(0, 10);
+    }
+  }
+
+  function filterValidReleases(data) {
+    if (!Array.isArray(data)) return [];
+    return data.filter(function (r) {
+      return (
+        r &&
+        typeof r.tag_name === "string" &&
+        Array.isArray(r.assets) &&
+        r.assets.some(function (a) {
+          return typeof a.name === "string" && a.name.endsWith(".jar");
+        })
+      );
+    });
+  }
+
+  function loadCachedReleases() {
+    const raw = readStorage(window.sessionStorage, RELEASE_CACHE_KEY);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.ts !== "number") return null;
+      const valid = filterValidReleases(parsed.data);
+      if (valid.length === 0) return null;
+      return {
+        releases: valid,
+        fresh: Date.now() - parsed.ts < CACHE_TTL_MS
+      };
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function saveCachedReleases(valid) {
+    writeStorage(
+      window.sessionStorage,
+      RELEASE_CACHE_KEY,
+      JSON.stringify({ ts: Date.now(), data: valid })
+    );
+  }
+
+  function loadPrefs() {
+    const raw = readStorage(window.localStorage, PREFS_KEY);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function savePrefs() {
+    writeStorage(
+      window.localStorage,
+      PREFS_KEY,
+      JSON.stringify({
+        loader: loaderSelect.value,
+        mc: mcSelect.value
+      })
+    );
+  }
+
+  function findAsset(rel, loader, mc) {
+    const assets = rel.assets || [];
+    const ver = String(rel.tag_name || "").replace(/^v/, "");
+    const exact = "cobbleauth-" + loader + "-" + ver + "+" + mc + ".jar";
+    return (
+      assets.find(function (a) {
+        return a && a.name === exact;
+      }) ||
+      assets.find(function (a) {
+        return (
+          a &&
+          typeof a.name === "string" &&
+          a.name.endsWith(".jar") &&
+          !a.name.endsWith("-sources.jar") &&
+          a.name.indexOf("-" + loader + "-") !== -1 &&
+          a.name.indexOf("+" + mc + ".jar") !== -1
+        );
+      })
+    );
+  }
+
+  function buildExternalLink(slug, label) {
+    const link = document.createElement("a");
+    link.href = safeUrl(MODRINTH_URL + slug, MODRINTH_URL);
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = label;
+    return link;
+  }
+
+  function renderRecommendedMods(loader) {
+    if (!recommendedLine) return;
+    const fragment = document.createDocumentFragment();
+    if (loader === "fabric") {
+      fragment.appendChild(document.createTextNode("Recommended client mods: "));
+      fragment.appendChild(buildExternalLink("cloth-config", "Cloth Config"));
+      fragment.appendChild(document.createTextNode(" & "));
+      fragment.appendChild(buildExternalLink("modmenu", "Mod Menu"));
+      fragment.appendChild(document.createTextNode("."));
+    } else {
+      fragment.appendChild(document.createTextNode("Recommended client mod: "));
+      fragment.appendChild(buildExternalLink("cloth-config", "Cloth Config"));
+      fragment.appendChild(document.createTextNode(" (uses Mods > Config in-game)."));
+    }
+    recommendedLine.replaceChildren(fragment);
+  }
+
+  function buildAssetCell(asset, releaseUrl) {
+    const cell = document.createElement("td");
+    if (asset && typeof asset.name === "string") {
+      const link = document.createElement("a");
+      link.href = safeUrl(asset.browser_download_url, releaseUrl);
+      link.textContent = asset.name;
+      cell.appendChild(link);
+    } else {
+      cell.textContent = "-";
+    }
+    return cell;
+  }
+
+  function renderMatrix(rel, mcVersions, releaseUrl) {
+    const fragment = document.createDocumentFragment();
+    mcVersions.forEach(function (version) {
+      const row = document.createElement("tr");
+
+      const versionCell = document.createElement("td");
+      versionCell.textContent = version;
+      row.appendChild(versionCell);
+
+      row.appendChild(buildAssetCell(findAsset(rel, "fabric", version), releaseUrl));
+      row.appendChild(buildAssetCell(findAsset(rel, "neoforge", version), releaseUrl));
+
+      fragment.appendChild(row);
+    });
+    matrixBody.replaceChildren(fragment);
+  }
+
+  function populateMcVersions(versions, preferredMc) {
+    const current = preferredMc || mcSelect.value;
+    const fragment = document.createDocumentFragment();
+    versions.forEach(function (version) {
+      const option = document.createElement("option");
+      option.value = version;
+      option.textContent = version;
+      fragment.appendChild(option);
+    });
+    mcSelect.replaceChildren(fragment);
+    if (current && versions.indexOf(current) !== -1) {
+      mcSelect.value = current;
+    } else if (versions.length > 0) {
+      mcSelect.value = versions[0];
+    }
+  }
+
+  function populateReleases() {
+    const previousSelection = releaseSelect.value;
+    const fragment = document.createDocumentFragment();
+    releases.forEach(function (rel) {
+      const option = document.createElement("option");
+      const tag = String(rel.tag_name || "");
+      option.value = tag;
+      option.textContent = tag + (rel.prerelease ? " (Beta)" : "");
+      fragment.appendChild(option);
+    });
+    releaseSelect.replaceChildren(fragment);
+    if (
+      previousSelection &&
+      releases.some(function (rel) {
+        return rel.tag_name === previousSelection;
+      })
+    ) {
+      releaseSelect.value = previousSelection;
+    }
+  }
+
+  function render(preferredMc) {
+    const rel =
+      releases.find(function (r) {
+        return r.tag_name === releaseSelect.value;
+      }) || releases[0];
+    const releaseUrl = safeUrl(rel.html_url, RELEASES_URL);
+    const mcVersions = extractMcVersions(rel);
+    populateMcVersions(mcVersions, preferredMc);
+
+    const loader = loaderSelect.value;
+    const mc = mcSelect.value;
+    const match = findAsset(rel, loader, mc);
+
+    const btnLabel = match
+      ? "Download " + match.name
+      : "View " + rel.tag_name + " on GitHub";
+    downloadBtn.href = match
+      ? safeUrl(match.browser_download_url, releaseUrl)
+      : releaseUrl;
+    if (downloadBtnText) {
+      downloadBtnText.textContent = btnLabel;
+    } else {
+      downloadBtn.textContent = btnLabel;
+    }
+
+    depLine.textContent =
+      loader === "fabric"
+        ? "Requires Java 25+, Fabric Loader \u22650.18.4, and Fabric API."
+        : "Requires Java 25+ and NeoForge " + mc + ".x.";
+    renderRecommendedMods(loader);
+
+    if (assetMeta) {
+      const parts = [];
+      const sizeText = match ? formatBytes(match.size) : "";
+      const dateText = formatDate(rel.published_at);
+      if (sizeText) parts.push(sizeText);
+      if (dateText) parts.push(dateText);
+      assetMeta.textContent = parts.length > 0 ? parts.join(" \u00b7 ") + " \u00b7 " : "";
+    }
+
+    const sums = (rel.assets || []).find(function (a) {
+      return a && a.name === "SHA256SUMS.txt";
+    });
+    checksumsLink.href = sums ? safeUrl(sums.browser_download_url, releaseUrl) : releaseUrl;
+    releaseLink.href = releaseUrl;
+    tableVersion.textContent = rel.tag_name;
+
+    renderMatrix(rel, mcVersions, releaseUrl);
+  }
+
+  function setNavCurrent(activeHash) {
+    navAnchors.forEach(function (link) {
+      if (activeHash && link.getAttribute("href") === activeHash) {
+        link.setAttribute("aria-current", "location");
+      } else {
+        link.removeAttribute("aria-current");
+      }
+    });
+  }
+
+  function initActiveNav() {
+    const brandLink = document.querySelector('.brand[href="#top"]');
+
+    function syncFromHash() {
+      const hash = window.location.hash;
+      if (hash === "#top") {
+        setNavCurrent("");
+      } else if (hash === "#client-setup" || hash === "#server-setup") {
+        setNavCurrent("#setup");
+      } else {
+        setNavCurrent(hash);
+      }
+    }
+
+    if (brandLink) {
+      brandLink.addEventListener("click", function () {
+        if (window.location.hash === "#top") {
+          window.scrollTo({ top: 0 });
+        }
+        setNavCurrent("");
+      });
+    }
+
+    window.addEventListener("hashchange", syncFromHash);
+    syncFromHash();
+
+    if (typeof window.IntersectionObserver !== "function") return;
+    const sections = navAnchors
+      .map(function (link) {
+        const href = link.getAttribute("href");
+        return href ? document.getElementById(href.slice(1)) : null;
+      })
+      .filter(Boolean);
+
+    if (sections.length === 0) return;
+
+    const visible = new Set();
+    const observer = new window.IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            visible.add(entry.target.id);
+          } else {
+            visible.delete(entry.target.id);
+          }
+        });
+        const firstVisible = sections.find(function (sec) {
+          return visible.has(sec.id);
+        });
+        if (firstVisible) {
+          setNavCurrent("#" + firstVisible.id);
+        } else if (window.scrollY < 80) {
+          setNavCurrent("");
+        }
+      },
+      { rootMargin: "-20% 0px -60% 0px" }
+    );
+
+    sections.forEach(function (sec) {
+      observer.observe(sec);
+    });
+  }
+
+  function initThemeToggle() {
+    if (!themeToggle) return;
+    const lightMeta = document.querySelector('meta[name="theme-color"][media*="light"]');
+    const darkMeta = document.querySelector('meta[name="theme-color"][media*="dark"]');
+
+    function applyMode(mode) {
+      const normalized = THEME_MODES.indexOf(mode) !== -1 ? mode : "auto";
+      if (normalized === "auto") {
+        delete document.documentElement.dataset.theme;
+        removeStorage(window.localStorage, THEME_KEY);
+        if (lightMeta) lightMeta.content = "#f5f6f8";
+        if (darkMeta) darkMeta.content = "#161b22";
+      } else {
+        document.documentElement.dataset.theme = normalized;
+        writeStorage(window.localStorage, THEME_KEY, normalized);
+        const color = normalized === "dark" ? "#161b22" : "#f5f6f8";
+        if (lightMeta) lightMeta.content = color;
+        if (darkMeta) darkMeta.content = color;
+      }
+
+      const display = normalized.charAt(0).toUpperCase() + normalized.slice(1);
+      themeToggle.dataset.themeMode = normalized;
+      themeToggle.setAttribute("aria-label", "Theme: " + display);
+      themeToggle.setAttribute("title", "Theme: " + display + " (click to switch)");
+    }
+
+    const stored = readStorage(window.localStorage, THEME_KEY);
+    const initial =
+      stored === "light" || stored === "dark"
+        ? stored
+        : document.documentElement.dataset.theme || "auto";
+    applyMode(initial);
+
+    themeToggle.addEventListener("click", function () {
+      const current = themeToggle.dataset.themeMode || "auto";
+      const next = THEME_MODES[(THEME_MODES.indexOf(current) + 1) % THEME_MODES.length];
+      applyMode(next);
+    });
+  }
+
+  function initCopyButtons() {
+    copyButtons.forEach(function (btn) {
+      const targetId = btn.getAttribute("data-copy-target");
+      const target = targetId ? document.getElementById(targetId) : null;
+      if (!target) return;
+
+      let resetTimer = 0;
+      btn.addEventListener("click", async function () {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+          return;
+        }
+        try {
+          await navigator.clipboard.writeText(target.textContent || "");
+          btn.textContent = "Copied!";
+          btn.dataset.copied = "true";
+          window.clearTimeout(resetTimer);
+          resetTimer = window.setTimeout(function () {
+            btn.textContent = "Copy";
+            delete btn.dataset.copied;
+          }, 1600);
+        } catch (_err) {
+          // Ignore clipboard permission errors silently.
+        }
+      });
+    });
+  }
+
+  async function refreshReleases() {
+    try {
+      const res = await fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=10");
+      if (!res.ok) return;
+      const data = await res.json();
+      const valid = filterValidReleases(data);
+      if (valid.length === 0) return;
+      releases = valid;
+      saveCachedReleases(valid);
+      populateReleases();
+      render();
+    } catch (_err) {
+      // Keep fallback or cached release metadata if offline or rate-limited.
+    }
+  }
+
+  const cached = loadCachedReleases();
+  let releases = cached ? cached.releases : FALLBACK;
+
+  const prefs = loadPrefs();
+  if (prefs && (prefs.loader === "fabric" || prefs.loader === "neoforge")) {
+    loaderSelect.value = prefs.loader;
+  }
+
+  releaseSelect.addEventListener("change", function () {
+    render();
+  });
+  loaderSelect.addEventListener("change", function () {
+    savePrefs();
+    render();
+  });
+  mcSelect.addEventListener("change", function () {
+    savePrefs();
+    render();
+  });
+
+  initThemeToggle();
+  initCopyButtons();
+  initActiveNav();
+  populateReleases();
+  render(prefs && typeof prefs.mc === "string" ? prefs.mc : null);
+
+  if (!cached || !cached.fresh) {
+    refreshReleases();
+  }
+})();
