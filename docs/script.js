@@ -211,6 +211,7 @@
       window.localStorage,
       PREFS_KEY,
       JSON.stringify({
+        release: releaseSelect.value,
         loader: getSelectedLoader(),
         mc: mcSelect.value
       })
@@ -329,9 +330,24 @@
     }
   }
 
-  function populateReleases() {
-    const previousSelection = releaseSelect.value;
+  function getLatestRelease() {
+    return (
+      releases.find(function (r) {
+        return !r.prerelease;
+      }) || releases[0]
+    );
+  }
+
+  function populateReleases(preferredRelease) {
+    const previousSelection = preferredRelease || releaseSelect.value;
     const fragment = document.createDocumentFragment();
+    const latestRel = getLatestRelease();
+    if (latestRel && typeof latestRel.tag_name === "string") {
+      const latestOpt = document.createElement("option");
+      latestOpt.value = "latest";
+      latestOpt.textContent = "Latest (" + latestRel.tag_name + ")";
+      fragment.appendChild(latestOpt);
+    }
     releases.forEach(function (rel) {
       const option = document.createElement("option");
       const tag = String(rel.tag_name || "");
@@ -341,23 +357,27 @@
     });
     releaseSelect.replaceChildren(fragment);
     if (
-      userSelectedRelease &&
-      previousSelection &&
-      releases.some(function (rel) {
-        return rel.tag_name === previousSelection;
-      })
+      previousSelection === "latest" ||
+      (userSelectedRelease &&
+        previousSelection &&
+        releases.some(function (rel) {
+          return rel.tag_name === previousSelection;
+        }))
     ) {
       releaseSelect.value = previousSelection;
-    } else if (releases.length > 0) {
-      releaseSelect.value = String(releases[0].tag_name || "");
+    } else if (latestRel) {
+      releaseSelect.value = "latest";
     }
   }
 
   function render(preferredMc) {
+    const latestRel = getLatestRelease();
     const rel =
-      releases.find(function (r) {
-        return r.tag_name === releaseSelect.value;
-      }) || releases[0];
+      releaseSelect.value === "latest"
+        ? latestRel
+        : releases.find(function (r) {
+            return r.tag_name === releaseSelect.value;
+          }) || latestRel;
     const releaseUrl = safeUrl(rel.html_url, RELEASES_URL);
     const mcVersions = extractMcVersions(rel);
     populateMcVersions(mcVersions, preferredMc);
@@ -606,15 +626,17 @@
 
   const cached = loadCachedReleases();
   let releases = cached ? cached.releases : FALLBACK;
-  let userSelectedRelease = false;
-
   const prefs = loadPrefs();
+  let userSelectedRelease =
+    Boolean(prefs && typeof prefs.release === "string" && prefs.release !== "latest");
+
   if (prefs && (prefs.loader === "fabric" || prefs.loader === "neoforge")) {
     setSelectedLoader(prefs.loader);
   }
 
   releaseSelect.addEventListener("change", function () {
-    userSelectedRelease = true;
+    userSelectedRelease = releaseSelect.value !== "latest";
+    savePrefs();
     render();
   });
   loaderInputs.forEach(function (input) {
@@ -631,7 +653,7 @@
   initThemeToggle();
   initCopyButtons();
   initActiveNav();
-  populateReleases();
+  populateReleases(prefs && typeof prefs.release === "string" ? prefs.release : "latest");
   render(prefs && typeof prefs.mc === "string" ? prefs.mc : null);
 
   refreshReleases();
