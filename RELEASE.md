@@ -1,4 +1,4 @@
-# CobbleAuth Release Guide & Notes Template
+# CobbleAuth 1 (`v1.0.0`) Release Guide & Notes Template
 
 ## Release assets policy
 
@@ -85,7 +85,7 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 
 ## Modrinth metadata checklist
 
-- **Title:** `CobbleAuth`
+- **Title:** `CobbleAuth 1`
 - **Slug / Mod ID:** `cobbleauth`
 - **License:** `MIT`
 - **Icon:** [`src/main/resources/assets/cobbleauth/icon.png`](src/main/resources/assets/cobbleauth/icon.png) (`256x256` RGBA PNG rendered from [`assets/icon.svg`](assets/icon.svg), designed by [XxsansxV](https://github.com/XxsansxV))

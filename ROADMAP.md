@@ -1,4 +1,4 @@
-# CobbleAuth — Roadmap & Handover (Completed in v1.0.0)
+# CobbleAuth 1 — Roadmap & Handover (Completed in `1.0.0`)
 
 Last updated: 2026-12-06 (`v1.0.0`, rebranded from Endoauth)
 
