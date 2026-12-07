@@ -33,7 +33,7 @@
   ];
 
   const releaseSelect = document.getElementById("release-select");
-  const loaderSelect = document.getElementById("loader-select");
+  const loaderInputs = Array.from(document.querySelectorAll('#loader-group input[name="loader"]'));
   const mcSelect = document.getElementById("mc-select");
   const downloadBtn = document.getElementById("download-btn");
   const downloadBtnText = document.getElementById("download-btn-text");
@@ -187,12 +187,25 @@
     }
   }
 
+  function getSelectedLoader() {
+    const checked = loaderInputs.find(function (input) {
+      return input.checked;
+    });
+    return checked ? checked.value : "fabric";
+  }
+
+  function setSelectedLoader(value) {
+    loaderInputs.forEach(function (input) {
+      input.checked = input.value === value;
+    });
+  }
+
   function savePrefs() {
     writeStorage(
       window.localStorage,
       PREFS_KEY,
       JSON.stringify({
-        loader: loaderSelect.value,
+        loader: getSelectedLoader(),
         mc: mcSelect.value
       })
     );
@@ -232,33 +245,47 @@
     if (!recommendedLine) return;
     const fragment = document.createDocumentFragment();
     if (loader === "fabric") {
-      fragment.appendChild(document.createTextNode("Recommended client mods: "));
       fragment.appendChild(buildExternalLink("cloth-config", "Cloth Config"));
       fragment.appendChild(document.createTextNode(" & "));
       fragment.appendChild(buildExternalLink("modmenu", "Mod Menu"));
-      fragment.appendChild(document.createTextNode("."));
+      fragment.appendChild(document.createTextNode(" (client mods)."));
     } else {
-      fragment.appendChild(document.createTextNode("Recommended client mod: "));
       fragment.appendChild(buildExternalLink("cloth-config", "Cloth Config"));
-      fragment.appendChild(document.createTextNode(" (uses Mods > Config in-game)."));
+      fragment.appendChild(document.createTextNode(" (client mod; uses Mods > Config in-game)."));
     }
     recommendedLine.replaceChildren(fragment);
   }
 
-  function buildAssetCell(asset, releaseUrl) {
+  function buildAssetCell(asset, releaseUrl, isSelected) {
     const cell = document.createElement("td");
     if (asset && typeof asset.name === "string") {
+      if (isSelected) {
+        cell.classList.add("selected-build");
+      }
       const link = document.createElement("a");
       link.href = safeUrl(asset.browser_download_url, releaseUrl);
-      link.textContent = asset.name;
+      link.textContent = "Download .jar";
+      link.title = asset.name;
+      link.setAttribute("aria-label", "Download " + asset.name);
+      if (isSelected) {
+        link.setAttribute("aria-current", "true");
+      }
       cell.appendChild(link);
+
+      const sizeText = formatBytes(asset.size);
+      if (sizeText) {
+        const sizeEl = document.createElement("span");
+        sizeEl.className = "asset-size";
+        sizeEl.textContent = sizeText;
+        cell.appendChild(sizeEl);
+      }
     } else {
       cell.textContent = "-";
     }
     return cell;
   }
 
-  function renderMatrix(rel, mcVersions, releaseUrl) {
+  function renderMatrix(rel, mcVersions, releaseUrl, loader, mc) {
     const fragment = document.createDocumentFragment();
     mcVersions.forEach(function (version) {
       const row = document.createElement("tr");
@@ -267,8 +294,12 @@
       versionCell.textContent = version;
       row.appendChild(versionCell);
 
-      row.appendChild(buildAssetCell(findAsset(rel, "fabric", version), releaseUrl));
-      row.appendChild(buildAssetCell(findAsset(rel, "neoforge", version), releaseUrl));
+      row.appendChild(
+        buildAssetCell(findAsset(rel, "fabric", version), releaseUrl, loader === "fabric" && version === mc)
+      );
+      row.appendChild(
+        buildAssetCell(findAsset(rel, "neoforge", version), releaseUrl, loader === "neoforge" && version === mc)
+      );
 
       fragment.appendChild(row);
     });
@@ -322,16 +353,22 @@
     const mcVersions = extractMcVersions(rel);
     populateMcVersions(mcVersions, preferredMc);
 
-    const loader = loaderSelect.value;
+    const loader = getSelectedLoader();
     const mc = mcSelect.value;
     const match = findAsset(rel, loader, mc);
+    const loaderName = loader === "fabric" ? "Fabric" : "NeoForge";
 
     const btnLabel = match
-      ? "Download " + match.name
+      ? "Download for " + loaderName + " " + mc
       : "View " + rel.tag_name + " on GitHub";
     downloadBtn.href = match
       ? safeUrl(match.browser_download_url, releaseUrl)
       : releaseUrl;
+    if (match && typeof match.name === "string") {
+      downloadBtn.setAttribute("title", match.name);
+    } else {
+      downloadBtn.removeAttribute("title");
+    }
     if (downloadBtnText) {
       downloadBtnText.textContent = btnLabel;
     } else {
@@ -340,17 +377,29 @@
 
     depLine.textContent =
       loader === "fabric"
-        ? "Requires Java 25+, Fabric Loader \u22650.18.4, and Fabric API."
-        : "Requires Java 25+ and NeoForge " + mc + ".x.";
+        ? "Java 25+, Fabric Loader \u22650.18.4, and Fabric API."
+        : "Java 25+ and NeoForge " + mc + ".x.";
     renderRecommendedMods(loader);
 
     if (assetMeta) {
-      const parts = [];
-      const sizeText = match ? formatBytes(match.size) : "";
-      const dateText = formatDate(rel.published_at);
-      if (sizeText) parts.push(sizeText);
-      if (dateText) parts.push(dateText);
-      assetMeta.textContent = parts.length > 0 ? parts.join(" \u00b7 ") + " \u00b7 " : "";
+      const fragment = document.createDocumentFragment();
+      if (match && typeof match.name === "string") {
+        const filenameEl = document.createElement("code");
+        filenameEl.className = "asset-filename";
+        filenameEl.textContent = match.name;
+        fragment.appendChild(filenameEl);
+      }
+      const details = [
+        match ? formatBytes(match.size) : "",
+        formatDate(rel.published_at)
+      ].filter(Boolean);
+      if (details.length > 0) {
+        const detailsEl = document.createElement("span");
+        detailsEl.className = "asset-details";
+        detailsEl.textContent = details.join(" \u00b7 ");
+        fragment.appendChild(detailsEl);
+      }
+      assetMeta.replaceChildren(fragment);
     }
 
     const sums = (rel.assets || []).find(function (a) {
@@ -360,7 +409,7 @@
     releaseLink.href = releaseUrl;
     tableVersion.textContent = rel.tag_name;
 
-    renderMatrix(rel, mcVersions, releaseUrl);
+    renderMatrix(rel, mcVersions, releaseUrl, loader, mc);
   }
 
   function setNavCurrent(activeHash) {
@@ -410,6 +459,20 @@
     if (sections.length === 0) return;
 
     const visible = new Set();
+
+    function updateActiveFromScroll() {
+      if (window.scrollY < 80) {
+        setNavCurrent("");
+        return;
+      }
+      const firstVisible = sections.find(function (sec) {
+        return visible.has(sec.id);
+      });
+      if (firstVisible) {
+        setNavCurrent("#" + firstVisible.id);
+      }
+    }
+
     const observer = new window.IntersectionObserver(
       function (entries) {
         entries.forEach(function (entry) {
@@ -419,14 +482,7 @@
             visible.delete(entry.target.id);
           }
         });
-        const firstVisible = sections.find(function (sec) {
-          return visible.has(sec.id);
-        });
-        if (firstVisible) {
-          setNavCurrent("#" + firstVisible.id);
-        } else if (window.scrollY < 80) {
-          setNavCurrent("");
-        }
+        updateActiveFromScroll();
       },
       { rootMargin: "-20% 0px -60% 0px" }
     );
@@ -434,6 +490,7 @@
     sections.forEach(function (sec) {
       observer.observe(sec);
     });
+    window.addEventListener("scroll", updateActiveFromScroll, { passive: true });
   }
 
   function initThemeToggle() {
@@ -524,15 +581,17 @@
 
   const prefs = loadPrefs();
   if (prefs && (prefs.loader === "fabric" || prefs.loader === "neoforge")) {
-    loaderSelect.value = prefs.loader;
+    setSelectedLoader(prefs.loader);
   }
 
   releaseSelect.addEventListener("change", function () {
     render();
   });
-  loaderSelect.addEventListener("change", function () {
-    savePrefs();
-    render();
+  loaderInputs.forEach(function (input) {
+    input.addEventListener("change", function () {
+      savePrefs();
+      render();
+    });
   });
   mcSelect.addEventListener("change", function () {
     savePrefs();
