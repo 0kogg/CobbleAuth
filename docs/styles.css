@@ -2,7 +2,7 @@
   color-scheme: light dark;
   --bg: #ffffff;
   --bg-chrome: #f5f6f8;
-  --bg-chrome-alpha: rgba(245, 246, 248, 0.9);
+  --bg-chrome-alpha: rgba(245, 246, 248, 0.96);
   --bg-surface: #f8f9fa;
   --bg-input: #ffffff;
   --bg-input-hover: #f3f5f8;
@@ -49,7 +49,7 @@
   :root:not([data-theme="light"]) {
     --bg: #0d1117;
     --bg-chrome: #161b22;
-    --bg-chrome-alpha: rgba(22, 27, 34, 0.9);
+    --bg-chrome-alpha: rgba(22, 27, 34, 0.94);
     --bg-surface: #161b22;
     --bg-input: #0d1117;
     --bg-input-hover: #21262d;
@@ -93,7 +93,7 @@
   color-scheme: dark;
   --bg: #0d1117;
   --bg-chrome: #161b22;
-  --bg-chrome-alpha: rgba(22, 27, 34, 0.9);
+  --bg-chrome-alpha: rgba(22, 27, 34, 0.94);
   --bg-surface: #161b22;
   --bg-input: #0d1117;
   --bg-input-hover: #21262d;
@@ -201,8 +201,8 @@ header {
   top: 0;
   z-index: 10;
   background: var(--bg-chrome-alpha);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
   padding: 12px 20px;
 }
@@ -211,10 +211,9 @@ header {
   max-width: 780px;
   margin: 0 auto;
   display: flex;
-  justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px 16px;
+  gap: 10px 8px;
 }
 
 .brand {
@@ -249,6 +248,7 @@ header {
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
+  margin-left: auto;
   font-size: 0.88rem;
   font-weight: 600;
 }
@@ -286,7 +286,6 @@ header {
   justify-content: center;
   width: 30px;
   height: 30px;
-  margin-left: 4px;
   padding: 0;
   border: 1px solid var(--border-input);
   border-radius: 5px;
@@ -496,6 +495,16 @@ select:focus-visible {
   display: none;
 }
 
+.asset-filename {
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+#checksums-link,
+#release-link {
+  white-space: nowrap;
+}
+
 details {
   margin-top: 12px;
   font-size: 0.9rem;
@@ -558,8 +567,14 @@ th {
 }
 
 tbody td:not(:first-child) a {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.84rem;
+  font-weight: 500;
+  font-size: 0.86rem;
+}
+
+.asset-size {
+  margin-left: 6px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
 }
 
 tbody tr {
@@ -650,6 +665,10 @@ code {
   color: var(--text-strong);
 }
 
+.steps code {
+  white-space: nowrap;
+}
+
 pre {
   background: var(--bg-pre);
   border: 1px solid var(--border-table);
@@ -661,19 +680,38 @@ pre {
 }
 
 .code-block {
-  position: relative;
   margin: 10px 0 16px;
+  border: 1px solid var(--border-table);
+  border-radius: 6px;
+  background: var(--bg-pre);
+  overflow: hidden;
+}
+
+.code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 6px 14px;
+  background: var(--bg-chrome);
+  border-bottom: 1px solid var(--border-table);
+}
+
+.code-block-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  color: var(--text-muted);
 }
 
 .code-block pre {
   margin: 0;
-  padding-right: 76px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 11px 14px;
 }
 
 .copy-btn {
-  position: absolute;
-  top: 8px;
-  right: 8px;
   font-family: inherit;
   font-size: 0.78rem;
   font-weight: 600;
@@ -754,27 +792,78 @@ footer p {
     gap: 8px;
   }
 
-  .hero h1 {
-    font-size: 1.85rem;
+  .brand {
+    order: 1;
+  }
+
+  .theme-toggle {
+    order: 2;
+    margin-left: auto;
   }
 
   .nav-links {
+    order: 3;
     width: 100%;
+    margin-left: 0;
     gap: 2px;
     font-size: 0.84rem;
   }
 
-  .theme-toggle {
-    margin-left: auto;
+  #download,
+  #setup,
+  #client-setup,
+  #server-setup {
+    scroll-margin-top: 104px;
+  }
+
+  .hero h1 {
+    font-size: 1.85rem;
   }
 
   .download-card {
     padding: 16px;
   }
 
+  .download-top {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .selectors {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .selectors label {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .selectors select {
+    width: 100%;
+  }
+
   .btn {
     width: 100%;
     font-size: 0.9rem;
+  }
+
+  .asset-filename {
+    font-size: 0.74rem;
+  }
+
+  th,
+  td {
+    padding: 6px 6px;
+  }
+
+  .asset-size {
+    display: block;
+    margin-left: 0;
+    font-size: 0.75rem;
   }
 }
 

@@ -250,8 +250,18 @@
     if (asset && typeof asset.name === "string") {
       const link = document.createElement("a");
       link.href = safeUrl(asset.browser_download_url, releaseUrl);
-      link.textContent = asset.name;
+      link.textContent = "Download .jar";
+      link.title = asset.name;
+      link.setAttribute("aria-label", "Download " + asset.name);
       cell.appendChild(link);
+
+      const sizeText = formatBytes(asset.size);
+      if (sizeText) {
+        const sizeEl = document.createElement("span");
+        sizeEl.className = "asset-size";
+        sizeEl.textContent = sizeText;
+        cell.appendChild(sizeEl);
+      }
     } else {
       cell.textContent = "-";
     }
@@ -325,13 +335,19 @@
     const loader = loaderSelect.value;
     const mc = mcSelect.value;
     const match = findAsset(rel, loader, mc);
+    const loaderName = loader === "fabric" ? "Fabric" : "NeoForge";
 
     const btnLabel = match
-      ? "Download " + match.name
+      ? "Download for " + loaderName + " " + mc
       : "View " + rel.tag_name + " on GitHub";
     downloadBtn.href = match
       ? safeUrl(match.browser_download_url, releaseUrl)
       : releaseUrl;
+    if (match && typeof match.name === "string") {
+      downloadBtn.setAttribute("title", match.name);
+    } else {
+      downloadBtn.removeAttribute("title");
+    }
     if (downloadBtnText) {
       downloadBtnText.textContent = btnLabel;
     } else {
@@ -345,12 +361,31 @@
     renderRecommendedMods(loader);
 
     if (assetMeta) {
-      const parts = [];
+      const nodes = [];
+      if (match && typeof match.name === "string") {
+        const filenameEl = document.createElement("code");
+        filenameEl.className = "asset-filename";
+        filenameEl.textContent = match.name;
+        nodes.push(filenameEl);
+      }
       const sizeText = match ? formatBytes(match.size) : "";
       const dateText = formatDate(rel.published_at);
-      if (sizeText) parts.push(sizeText);
-      if (dateText) parts.push(dateText);
-      assetMeta.textContent = parts.length > 0 ? parts.join(" \u00b7 ") + " \u00b7 " : "";
+      if (sizeText) nodes.push(document.createTextNode(sizeText));
+      if (dateText) nodes.push(document.createTextNode(dateText));
+
+      if (nodes.length > 0) {
+        const fragment = document.createDocumentFragment();
+        nodes.forEach(function (node, idx) {
+          if (idx > 0) {
+            fragment.appendChild(document.createTextNode(" \u00b7 "));
+          }
+          fragment.appendChild(node);
+        });
+        fragment.appendChild(document.createTextNode(" \u00b7 "));
+        assetMeta.replaceChildren(fragment);
+      } else {
+        assetMeta.replaceChildren();
+      }
     }
 
     const sums = (rel.assets || []).find(function (a) {
@@ -410,6 +445,20 @@
     if (sections.length === 0) return;
 
     const visible = new Set();
+
+    function updateActiveFromScroll() {
+      if (window.scrollY < 80) {
+        setNavCurrent("");
+        return;
+      }
+      const firstVisible = sections.find(function (sec) {
+        return visible.has(sec.id);
+      });
+      if (firstVisible) {
+        setNavCurrent("#" + firstVisible.id);
+      }
+    }
+
     const observer = new window.IntersectionObserver(
       function (entries) {
         entries.forEach(function (entry) {
@@ -419,14 +468,7 @@
             visible.delete(entry.target.id);
           }
         });
-        const firstVisible = sections.find(function (sec) {
-          return visible.has(sec.id);
-        });
-        if (firstVisible) {
-          setNavCurrent("#" + firstVisible.id);
-        } else if (window.scrollY < 80) {
-          setNavCurrent("");
-        }
+        updateActiveFromScroll();
       },
       { rootMargin: "-20% 0px -60% 0px" }
     );
@@ -434,6 +476,7 @@
     sections.forEach(function (sec) {
       observer.observe(sec);
     });
+    window.addEventListener("scroll", updateActiveFromScroll, { passive: true });
   }
 
   function initThemeToggle() {
