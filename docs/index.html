@@ -1,528 +1,148 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CobbleAuth</title>
-  <meta name="description" content="Passwordless authentication for offline, Bedrock, and mixed Minecraft servers.">
-  <link rel="icon" type="image/svg+xml" href="icon.svg">
-  <link rel="alternate icon" type="image/png" href="icon.png">
-  <style>
-    * { box-sizing: border-box; }
+	<head>
+		<meta charset="UTF-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<title>CobbleAuth</title>
+		<meta name="description" content="Passwordless authentication for offline, Bedrock, and mixed Minecraft servers.">
+		<link rel="icon" type="image/svg+xml" href="icon.svg">
+		<link rel="alternate icon" type="image/png" href="icon.png">
+		<link rel="stylesheet" href="styles.css">
+		<script src="script.js" defer></script>
+	</head>
+	<body>
+		<header>
+			<div class="nav">
+				<a class="brand" href="#top">
+					<svg viewBox="0 0 135.46666 135.46667" aria-hidden="true">
+						<path fill="#110300" d="M 9.0745467,33.866667 67.733332,0 126.39213,33.866667 V 101.60002 L 67.733332,135.46666 9.0745467,101.60002 Z"/>
+						<path fill="#6f707d" d="m 122.94162,35.858822 v 63.74903 L 67.733332,131.48235 V 67.733332 Z"/>
+						<path fill="#848992" d="m 12.525061,35.858822 v 63.74903 L 67.733332,131.48235 V 67.733332 Z"/>
+						<path fill="#929a9e" d="M 67.733332,3.9843111 12.525061,35.858822 67.733332,67.733332 122.94162,35.858822 Z"/>
+						<path fill="#1d1b1a" d="M 19.426095,47.811763 V 95.623531 L 60.832299,119.52941 V 71.717646 Z"/>
+						<path fill="#1d1b1a" d="M 74.634367,71.717646 116.04058,47.811763 V 95.623531 L 74.634367,119.52941 Z"/>
+						<path fill="#1d1b1a" d="M 67.733332,11.952939 26.327129,35.858822 67.733333,59.764704 109.13954,35.858822 Z"/>
+						<path fill="#f0f0d5" d="m 57.381782,113.66274 -34.50517,-20.031364 -1e-6,-39.843141 34.505171,19.921569 V 85.662745 L 36.67868,73.709799 v 15.937257 l 20.703102,11.952954 z"/>
+						<path fill="#f0f0d5" d="M 112.58983,53.788111 78.08504,73.709682 v 39.953058 l 10.351333,-6.08639 6.6e-5,-7.968498 13.802111,-7.968637 -7e-5,7.968505 10.35135,-5.976467 z m -10.35128,17.929531 v 11.952943 l -13.802111,7.96863 V 79.68627 Z"/>
+						<path fill="#f0f0d5" d="M 71.183986,21.913599 60.832161,27.952325 53.931107,23.905755 33.227946,35.858698 67.733215,55.780269 88.436373,43.827327 81.535324,39.843013 91.887149,33.866541 88.436373,31.874384 91.887149,29.882227 78.08504,21.913599 74.63427,23.905755 Z m 0,3.984314 3.450284,1.992157 3.45077,-1.992157 6.901054,3.984314 -3.45077,1.992157 3.45077,1.992157 -6.901054,3.984314 -13.802108,-7.968142 z m -10.351825,9.960785 6.901054,3.984315 -6.901054,3.984314 -6.901054,-3.984314 z"/>
+					</svg>
+					<span>CobbleAuth</span>
+				</a>
+				<nav class="nav-links">
+					<a href="#download">Download</a>
+					<a href="#setup">Setup</a>
+					<a href="https://github.com/0kogg/CobbleAuth/releases" target="_blank" rel="noopener">Releases</a>
+					<a href="https://github.com/0kogg/CobbleAuth" target="_blank" rel="noopener">GitHub</a>
+				</nav>
+			</div>
+		</header>
 
-    body {
-      margin: 0;
-      background: #ffffff;
-      color: #3a3d42;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 16px;
-      line-height: 1.6;
-    }
+		<main id="top">
+			<div class="hero">
+				<svg viewBox="0 0 135.46666 135.46667" aria-hidden="true">
+					<path fill="#110300" d="M 9.0745467,33.866667 67.733332,0 126.39213,33.866667 V 101.60002 L 67.733332,135.46666 9.0745467,101.60002 Z"/>
+					<path fill="#6f707d" d="m 122.94162,35.858822 v 63.74903 L 67.733332,131.48235 V 67.733332 Z"/>
+					<path fill="#848992" d="m 12.525061,35.858822 v 63.74903 L 67.733332,131.48235 V 67.733332 Z"/>
+					<path fill="#929a9e" d="M 67.733332,3.9843111 12.525061,35.858822 67.733332,67.733332 122.94162,35.858822 Z"/>
+					<path fill="#1d1b1a" d="M 19.426095,47.811763 V 95.623531 L 60.832299,119.52941 V 71.717646 Z"/>
+					<path fill="#1d1b1a" d="M 74.634367,71.717646 116.04058,47.811763 V 95.623531 L 74.634367,119.52941 Z"/>
+					<path fill="#1d1b1a" d="M 67.733332,11.952939 26.327129,35.858822 67.733333,59.764704 109.13954,35.858822 Z"/>
+					<path fill="#f0f0d5" d="m 57.381782,113.66274 -34.50517,-20.031364 -1e-6,-39.843141 34.505171,19.921569 V 85.662745 L 36.67868,73.709799 v 15.937257 l 20.703102,11.952954 z"/>
+					<path fill="#f0f0d5" d="M 112.58983,53.788111 78.08504,73.709682 v 39.953058 l 10.351333,-6.08639 6.6e-5,-7.968498 13.802111,-7.968637 -7e-5,7.968505 10.35135,-5.976467 z m -10.35128,17.929531 v 11.952943 l -13.802111,7.96863 V 79.68627 Z"/>
+					<path fill="#f0f0d5" d="M 71.183986,21.913599 60.832161,27.952325 53.931107,23.905755 33.227946,35.858698 67.733215,55.780269 88.436373,43.827327 81.535324,39.843013 91.887149,33.866541 88.436373,31.874384 91.887149,29.882227 78.08504,21.913599 74.63427,23.905755 Z m 0,3.984314 3.450284,1.992157 3.45077,-1.992157 6.901054,3.984314 -3.45077,1.992157 3.45077,1.992157 -6.901054,3.984314 -13.802108,-7.968142 z m -10.351825,9.960785 6.901054,3.984315 -6.901054,3.984314 -6.901054,-3.984314 z"/>
+				</svg>
+				<h1>CobbleAuth</h1>
+				<p>Seamless, passwordless authentication for offline, Bedrock, and mixed Minecraft servers.</p>
+			</div>
 
-    a {
-      color: #0077b6;
-      text-decoration: none;
-    }
+			<div id="download" class="download-card">
+				<div class="download-top">
+					<h2>Download CobbleAuth</h2>
+					<select id="release-select" aria-label="Release version">
+						<option value="v1.0.0">v1.0.0</option>
+					</select>
+				</div>
 
-    a:hover {
-      text-decoration: underline;
-    }
+				<div class="selectors">
+					<label>
+						Loader
+						<select id="loader-select">
+							<option value="fabric">Fabric</option>
+							<option value="neoforge">NeoForge</option>
+						</select>
+					</label>
+					<label>
+						Minecraft
+						<select id="mc-select">
+							<option value="26.3">26.3</option>
+							<option value="26.2">26.2</option>
+							<option value="26.1.2">26.1.2</option>
+						</select>
+					</label>
+				</div>
 
-    header {
-      background: #f5f5f5;
-      border-bottom: 1px solid #e5e5e5;
-      padding: 13px 20px;
-    }
+				<a id="download-btn" class="btn" href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.3.jar">
+					Download cobbleauth-fabric-1.0.0+26.3.jar
+				</a>
 
-    .nav {
-      max-width: 780px;
-      margin: 0 auto;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-    }
+				<p class="meta">
+					<span id="dep-line">Requires Java 25+, Fabric Loader &ge;0.18.4, and Fabric API.</span>
+					Recommended client mods: <a href="https://modrinth.com/mod/cloth-config" target="_blank" rel="noopener">Cloth Config</a>
+					&amp; <a href="https://modrinth.com/mod/modmenu" target="_blank" rel="noopener">Mod Menu</a>.<br>
+					<a id="checksums-link" href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/SHA256SUMS.txt" target="_blank" rel="noopener">SHA256SUMS.txt</a> ·
+					<a id="release-link" href="https://github.com/0kogg/CobbleAuth/releases/tag/v1.0.0" target="_blank" rel="noopener">Release notes</a>
+				</p>
 
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      font-weight: 700;
-      font-size: 1.05rem;
-      color: #2b2d30;
-    }
+				<details>
+					<summary>All builds for <span id="table-version">v1.0.0</span></summary>
+					<table>
+						<thead>
+							<tr><th>Minecraft</th><th>Fabric</th><th>NeoForge</th></tr>
+						</thead>
+						<tbody id="matrix-body">
+							<tr>
+								<td>26.3</td>
+								<td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.3.jar">cobbleauth-fabric-1.0.0+26.3.jar</a></td>
+								<td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-neoforge-1.0.0+26.3.jar">cobbleauth-neoforge-1.0.0+26.3.jar</a></td>
+							</tr>
+							<tr>
+								<td>26.2</td>
+								<td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.2.jar">cobbleauth-fabric-1.0.0+26.2.jar</a></td>
+								<td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-neoforge-1.0.0+26.2.jar">cobbleauth-neoforge-1.0.0+26.2.jar</a></td>
+							</tr>
+							<tr>
+								<td>26.1.2</td>
+								<td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.1.2.jar">cobbleauth-fabric-1.0.0+26.1.2.jar</a></td>
+								<td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-neoforge-1.0.0+26.1.2.jar">cobbleauth-neoforge-1.0.0+26.1.2.jar</a></td>
+							</tr>
+						</tbody>
+					</table>
+				</details>
+			</div>
 
-    .brand:hover {
-      text-decoration: none;
-      color: #0077b6;
-    }
-
-    .brand svg {
-      width: 24px;
-      height: 24px;
-      display: block;
-    }
-
-    .nav-links {
-      display: flex;
-      gap: 18px;
-      font-size: 0.88rem;
-      font-weight: 600;
-    }
-
-    .nav-links a {
-      color: #55595e;
-    }
-
-    .nav-links a:hover {
-      color: #0077b6;
-      text-decoration: none;
-    }
-
-    main {
-      max-width: 780px;
-      margin: 0 auto;
-      padding: 36px 20px 44px;
-    }
-
-    .hero {
-      text-align: center;
-      padding-bottom: 24px;
-      border-bottom: 1px solid #eaecef;
-      margin-bottom: 28px;
-    }
-
-    .hero svg {
-      width: 64px;
-      height: 64px;
-      margin-bottom: 10px;
-    }
-
-    .hero h1 {
-      margin: 0 0 8px;
-      font-size: 2.2rem;
-      color: #1f2328;
-      letter-spacing: -0.02em;
-    }
-
-    .hero p {
-      margin: 0 auto;
-      max-width: 560px;
-      font-size: 1.05rem;
-      color: #57606a;
-    }
-
-    .download-card {
-      background: #f8f9fa;
-      border: 1px solid #dfe3e8;
-      border-radius: 6px;
-      padding: 20px 22px;
-      margin-bottom: 28px;
-    }
-
-    .download-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-
-    .download-top h2 {
-      margin: 0;
-      font-size: 1.2rem;
-      color: #1f2328;
-    }
-
-    .selectors {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 14px;
-    }
-
-    .selectors label {
-      font-size: 0.85rem;
-      font-weight: 600;
-      color: #4b5259;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    select {
-      font-family: inherit;
-      font-size: 0.92rem;
-      padding: 6px 10px;
-      border: 1px solid #cfd5dc;
-      border-radius: 4px;
-      background: #ffffff;
-      color: #1f2328;
-    }
-
-    .btn {
-      display: inline-block;
-      background: #0077b6;
-      color: #ffffff;
-      font-weight: 600;
-      font-size: 0.96rem;
-      padding: 10px 18px;
-      border-radius: 4px;
-    }
-
-    .btn:hover {
-      background: #005f92;
-      text-decoration: none;
-    }
-
-    .meta {
-      margin: 10px 0 0;
-      font-size: 0.86rem;
-      color: #57606a;
-    }
-
-    details {
-      margin-top: 12px;
-      font-size: 0.9rem;
-    }
-
-    summary {
-      cursor: pointer;
-      color: #0077b6;
-      font-weight: 600;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-top: 10px;
-      font-size: 0.88rem;
-    }
-
-    th, td {
-      text-align: left;
-      padding: 7px 8px;
-      border-bottom: 1px solid #e1e4e8;
-    }
-
-    th {
-      color: #1f2328;
-      font-weight: 600;
-    }
-
-    h2.section {
-      margin: 28px 0 10px;
-      font-size: 1.3rem;
-      color: #1f2328;
-      border-bottom: 1px solid #eaecef;
-      padding-bottom: 5px;
-    }
-
-    ul, ol {
-      margin: 8px 0 16px;
-      padding-left: 22px;
-    }
-
-    li {
-      margin-bottom: 5px;
-    }
-
-    code, pre {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.88em;
-    }
-
-    code {
-      background: #f3f4f6;
-      padding: 2px 5px;
-      border-radius: 4px;
-      color: #1f2328;
-    }
-
-    pre {
-      background: #f6f8fa;
-      border: 1px solid #e1e4e8;
-      border-radius: 5px;
-      padding: 11px 14px;
-      overflow-x: auto;
-      margin: 10px 0 16px;
-    }
-
-    .caution {
-      margin-top: 18px;
-      padding: 12px 15px;
-      border-left: 4px solid #d97706;
-      background: #fffbeb;
-      border-radius: 0 4px 4px 0;
-      font-size: 0.92rem;
-      color: #4a3b18;
-    }
-
-    footer {
-      background: #f5f5f5;
-      border-top: 1px solid #e5e5e5;
-      padding: 20px;
-      text-align: center;
-      font-size: 0.86rem;
-      color: #666c72;
-    }
-
-    footer p {
-      margin: 4px 0;
-    }
-
-    @media (max-width: 600px) {
-      .hero h1 { font-size: 1.85rem; }
-      .nav-links { gap: 12px; font-size: 0.84rem; }
-    }
-  </style>
-</head>
-<body>
-  <header>
-    <div class="nav">
-      <a class="brand" href="#top">
-        <svg viewBox="0 0 135.46666 135.46667" aria-hidden="true">
-          <path fill="#110300" d="M 9.0745467,33.866667 67.733332,0 126.39213,33.866667 V 101.60002 L 67.733332,135.46666 9.0745467,101.60002 Z"/>
-          <path fill="#6f707d" d="m 122.94162,35.858822 v 63.74903 L 67.733332,131.48235 V 67.733332 Z"/>
-          <path fill="#848992" d="m 12.525061,35.858822 v 63.74903 L 67.733332,131.48235 V 67.733332 Z"/>
-          <path fill="#929a9e" d="M 67.733332,3.9843111 12.525061,35.858822 67.733332,67.733332 122.94162,35.858822 Z"/>
-          <path fill="#1d1b1a" d="M 19.426095,47.811763 V 95.623531 L 60.832299,119.52941 V 71.717646 Z"/>
-          <path fill="#1d1b1a" d="M 74.634367,71.717646 116.04058,47.811763 V 95.623531 L 74.634367,119.52941 Z"/>
-          <path fill="#1d1b1a" d="M 67.733332,11.952939 26.327129,35.858822 67.733333,59.764704 109.13954,35.858822 Z"/>
-          <path fill="#f0f0d5" d="m 57.381782,113.66274 -34.50517,-20.031364 -1e-6,-39.843141 34.505171,19.921569 V 85.662745 L 36.67868,73.709799 v 15.937257 l 20.703102,11.952954 z"/>
-          <path fill="#f0f0d5" d="M 112.58983,53.788111 78.08504,73.709682 v 39.953058 l 10.351333,-6.08639 6.6e-5,-7.968498 13.802111,-7.968637 -7e-5,7.968505 10.35135,-5.976467 z m -10.35128,17.929531 v 11.952943 l -13.802111,7.96863 V 79.68627 Z"/>
-          <path fill="#f0f0d5" d="M 71.183986,21.913599 60.832161,27.952325 53.931107,23.905755 33.227946,35.858698 67.733215,55.780269 88.436373,43.827327 81.535324,39.843013 91.887149,33.866541 88.436373,31.874384 91.887149,29.882227 78.08504,21.913599 74.63427,23.905755 Z m 0,3.984314 3.450284,1.992157 3.45077,-1.992157 6.901054,3.984314 -3.45077,1.992157 3.45077,1.992157 -6.901054,3.984314 -13.802108,-7.968142 z m -10.351825,9.960785 6.901054,3.984315 -6.901054,3.984314 -6.901054,-3.984314 z"/>
-        </svg>
-        <span>CobbleAuth</span>
-      </a>
-      <nav class="nav-links">
-        <a href="#download">Download</a>
-        <a href="#setup">Setup</a>
-        <a href="https://github.com/0kogg/CobbleAuth/releases" target="_blank" rel="noopener">Releases</a>
-        <a href="https://github.com/0kogg/CobbleAuth" target="_blank" rel="noopener">GitHub</a>
-      </nav>
-    </div>
-  </header>
-
-  <main id="top">
-    <div class="hero">
-      <svg viewBox="0 0 135.46666 135.46667" aria-hidden="true">
-        <path fill="#110300" d="M 9.0745467,33.866667 67.733332,0 126.39213,33.866667 V 101.60002 L 67.733332,135.46666 9.0745467,101.60002 Z"/>
-        <path fill="#6f707d" d="m 122.94162,35.858822 v 63.74903 L 67.733332,131.48235 V 67.733332 Z"/>
-        <path fill="#848992" d="m 12.525061,35.858822 v 63.74903 L 67.733332,131.48235 V 67.733332 Z"/>
-        <path fill="#929a9e" d="M 67.733332,3.9843111 12.525061,35.858822 67.733332,67.733332 122.94162,35.858822 Z"/>
-        <path fill="#1d1b1a" d="M 19.426095,47.811763 V 95.623531 L 60.832299,119.52941 V 71.717646 Z"/>
-        <path fill="#1d1b1a" d="M 74.634367,71.717646 116.04058,47.811763 V 95.623531 L 74.634367,119.52941 Z"/>
-        <path fill="#1d1b1a" d="M 67.733332,11.952939 26.327129,35.858822 67.733333,59.764704 109.13954,35.858822 Z"/>
-        <path fill="#f0f0d5" d="m 57.381782,113.66274 -34.50517,-20.031364 -1e-6,-39.843141 34.505171,19.921569 V 85.662745 L 36.67868,73.709799 v 15.937257 l 20.703102,11.952954 z"/>
-        <path fill="#f0f0d5" d="M 112.58983,53.788111 78.08504,73.709682 v 39.953058 l 10.351333,-6.08639 6.6e-5,-7.968498 13.802111,-7.968637 -7e-5,7.968505 10.35135,-5.976467 z m -10.35128,17.929531 v 11.952943 l -13.802111,7.96863 V 79.68627 Z"/>
-        <path fill="#f0f0d5" d="M 71.183986,21.913599 60.832161,27.952325 53.931107,23.905755 33.227946,35.858698 67.733215,55.780269 88.436373,43.827327 81.535324,39.843013 91.887149,33.866541 88.436373,31.874384 91.887149,29.882227 78.08504,21.913599 74.63427,23.905755 Z m 0,3.984314 3.450284,1.992157 3.45077,-1.992157 6.901054,3.984314 -3.45077,1.992157 3.45077,1.992157 -6.901054,3.984314 -13.802108,-7.968142 z m -10.351825,9.960785 6.901054,3.984315 -6.901054,3.984314 -6.901054,-3.984314 z"/>
-      </svg>
-      <h1>CobbleAuth</h1>
-      <p>Seamless, passwordless authentication for offline, Bedrock, and mixed Minecraft servers.</p>
-    </div>
-
-    <div id="download" class="download-card">
-      <div class="download-top">
-        <h2>Download CobbleAuth</h2>
-        <select id="release-select" aria-label="Release version">
-          <option value="v1.0.0">v1.0.0</option>
-        </select>
-      </div>
-
-      <div class="selectors">
-        <label>
-          Loader
-          <select id="loader-select">
-            <option value="fabric">Fabric</option>
-            <option value="neoforge">NeoForge</option>
-          </select>
-        </label>
-        <label>
-          Minecraft
-          <select id="mc-select">
-            <option value="26.3">26.3</option>
-            <option value="26.2">26.2</option>
-            <option value="26.1.2">26.1.2</option>
-          </select>
-        </label>
-      </div>
-
-      <a id="download-btn" class="btn" href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.3.jar">
-        Download cobbleauth-fabric-1.0.0+26.3.jar
-      </a>
-
-      <p class="meta">
-        <span id="dep-line">Requires Java 25+, Fabric Loader &ge;0.18.4, and Fabric API.</span>
-        Recommended client mods: <a href="https://modrinth.com/mod/cloth-config" target="_blank" rel="noopener">Cloth Config</a>
-        &amp; <a href="https://modrinth.com/mod/modmenu" target="_blank" rel="noopener">Mod Menu</a>.<br>
-        <a id="checksums-link" href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/SHA256SUMS.txt" target="_blank" rel="noopener">SHA256SUMS.txt</a> ·
-        <a id="release-link" href="https://github.com/0kogg/CobbleAuth/releases/tag/v1.0.0" target="_blank" rel="noopener">Release notes</a>
-      </p>
-
-      <details>
-        <summary>All builds for <span id="table-version">v1.0.0</span></summary>
-        <table>
-          <thead>
-            <tr><th>Minecraft</th><th>Fabric</th><th>NeoForge</th></tr>
-          </thead>
-          <tbody id="matrix-body">
-            <tr>
-              <td>26.3</td>
-              <td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.3.jar">cobbleauth-fabric-1.0.0+26.3.jar</a></td>
-              <td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-neoforge-1.0.0+26.3.jar">cobbleauth-neoforge-1.0.0+26.3.jar</a></td>
-            </tr>
-            <tr>
-              <td>26.2</td>
-              <td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.2.jar">cobbleauth-fabric-1.0.0+26.2.jar</a></td>
-              <td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-neoforge-1.0.0+26.2.jar">cobbleauth-neoforge-1.0.0+26.2.jar</a></td>
-            </tr>
-            <tr>
-              <td>26.1.2</td>
-              <td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-fabric-1.0.0+26.1.2.jar">cobbleauth-fabric-1.0.0+26.1.2.jar</a></td>
-              <td><a href="https://github.com/0kogg/CobbleAuth/releases/download/v1.0.0/cobbleauth-neoforge-1.0.0+26.1.2.jar">cobbleauth-neoforge-1.0.0+26.1.2.jar</a></td>
-            </tr>
-          </tbody>
-        </table>
-      </details>
-    </div>
-
-    <h2 id="setup" class="section">Setup</h2>
-    <p><strong>Server:</strong> drop jar in <code>mods/</code> (+ Fabric API on Fabric), set in <code>server.properties</code>, restart:</p>
-    <pre>online-mode=false
+			<h2 id="setup" class="section">Setup</h2>
+			<p><strong>Server:</strong> drop jar in <code>mods/</code> (+ Fabric API on Fabric), set in <code>server.properties</code>, restart:</p>
+			<pre>online-mode=false
 enforce-secure-profile=false</pre>
-    <p><strong>Whitelist:</strong> <code>/cawhitelist on</code> and <code>/cawhitelist add &lt;player&gt;</code> · <strong>Client:</strong> drop jar in <code>mods/</code> and join.</p>
+			<p><strong>Whitelist:</strong>
+			<code>/cawhitelist on</code> and <code>/cawhitelist add &lt;player&gt;</code> · <strong>Client:</strong> drop jar in <code>mods/</code> and join.</p>
 
-    <div class="caution">
-      <strong>Caution:</strong> never share <code>config/client.key</code>, <code>cobbleauth-DoNotCopyThisFolder/</code>, or <code>config/server.key</code>.
-    </div>
-  </main>
+			<div class="caution">
+				<strong>Caution:</strong> never share <code>config/client.key</code>, <code>cobbleauth-DoNotCopyThisFolder/</code>, or <code>config/server.key</code>.
+			</div>
+		</main>
 
-  <footer>
-    <p>
-      <strong>CobbleAuth</strong> · By <a href="https://github.com/0kogg" target="_blank" rel="noopener">Ok&ouml;gg</a>
-      &amp; <a href="https://github.com/XxsansxV" target="_blank" rel="noopener">XxsansxV</a> · MIT License
-    </p>
-    <p>
-      <a href="https://github.com/0kogg/CobbleAuth/blob/main/README.md" target="_blank" rel="noopener">README</a> ·
-      <a href="https://github.com/0kogg/CobbleAuth/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a> ·
-      <a href="https://github.com/0kogg/CobbleAuth/blob/main/docs/PROTOCOL.md" target="_blank" rel="noopener">Protocol</a> ·
-      <a href="https://github.com/0kogg/CobbleAuth/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
-    </p>
-  </footer>
-
-  <script>
-    (function () {
-      const REPO = "0kogg/CobbleAuth";
-      const MC_VERSIONS = ["26.3", "26.2", "26.1.2"];
-      const FALLBACK = [
-        {
-          tag_name: "v1.0.0",
-          prerelease: false,
-          html_url: "https://github.com/" + REPO + "/releases/tag/v1.0.0",
-          assets: [
-            "cobbleauth-fabric-1.0.0+26.3.jar",
-            "cobbleauth-fabric-1.0.0+26.2.jar",
-            "cobbleauth-fabric-1.0.0+26.1.2.jar",
-            "cobbleauth-neoforge-1.0.0+26.3.jar",
-            "cobbleauth-neoforge-1.0.0+26.2.jar",
-            "cobbleauth-neoforge-1.0.0+26.1.2.jar",
-            "SHA256SUMS.txt"
-          ].map(function (name) {
-            return {
-              name: name,
-              browser_download_url: "https://github.com/" + REPO + "/releases/download/v1.0.0/" + name
-            };
-          })
-        }
-      ];
-
-      let releases = FALLBACK;
-      const releaseSelect = document.getElementById("release-select");
-      const loaderSelect = document.getElementById("loader-select");
-      const mcSelect = document.getElementById("mc-select");
-      const downloadBtn = document.getElementById("download-btn");
-      const depLine = document.getElementById("dep-line");
-      const checksumsLink = document.getElementById("checksums-link");
-      const releaseLink = document.getElementById("release-link");
-      const tableVersion = document.getElementById("table-version");
-      const matrixBody = document.getElementById("matrix-body");
-
-      function findAsset(rel, loader, mc) {
-        const assets = rel.assets || [];
-        const ver = rel.tag_name.replace(/^v/, "");
-        const exact = "cobbleauth-" + loader + "-" + ver + "+" + mc + ".jar";
-        return assets.find(function (a) { return a.name === exact; }) ||
-          assets.find(function (a) {
-            return a.name.endsWith(".jar") &&
-              !a.name.endsWith("-sources.jar") &&
-              a.name.indexOf("-" + loader + "-") !== -1 &&
-              a.name.indexOf("+" + mc + ".jar") !== -1;
-          });
-      }
-
-      function render() {
-        const rel = releases.find(function (r) { return r.tag_name === releaseSelect.value; }) || releases[0];
-        const loader = loaderSelect.value;
-        const mc = mcSelect.value;
-        const match = findAsset(rel, loader, mc);
-
-        if (match) {
-          downloadBtn.href = match.browser_download_url;
-          downloadBtn.textContent = "Download " + match.name;
-        } else {
-          downloadBtn.href = rel.html_url;
-          downloadBtn.textContent = "View " + rel.tag_name + " on GitHub";
-        }
-
-        depLine.innerHTML = loader === "fabric"
-          ? "Requires Java 25+, Fabric Loader &ge;0.18.4, and Fabric API."
-          : "Requires Java 25+ and NeoForge " + mc + ".x.";
-
-        const sums = (rel.assets || []).find(function (a) { return a.name === "SHA256SUMS.txt"; });
-        checksumsLink.href = sums ? sums.browser_download_url : rel.html_url;
-        releaseLink.href = rel.html_url;
-        tableVersion.textContent = rel.tag_name;
-
-        matrixBody.innerHTML = MC_VERSIONS.map(function (v) {
-          const fab = findAsset(rel, "fabric", v);
-          const neo = findAsset(rel, "neoforge", v);
-          return "<tr><td>" + v + "</td><td>" +
-            (fab ? "<a href=\"" + fab.browser_download_url + "\">" + fab.name + "</a>" : "-") +
-            "</td><td>" +
-            (neo ? "<a href=\"" + neo.browser_download_url + "\">" + neo.name + "</a>" : "-") +
-            "</td></tr>";
-        }).join("");
-      }
-
-      function populateReleases() {
-        releaseSelect.innerHTML = releases.map(function (r) {
-          return "<option value=\"" + r.tag_name + "\">" + r.tag_name + (r.prerelease ? " (Beta)" : "") + "</option>";
-        }).join("");
-      }
-
-      releaseSelect.addEventListener("change", render);
-      loaderSelect.addEventListener("change", render);
-      mcSelect.addEventListener("change", render);
-
-      populateReleases();
-      render();
-
-      fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=10")
-        .then(function (res) { return res.ok ? res.json() : null; })
-        .then(function (data) {
-          if (!Array.isArray(data) || data.length === 0) return;
-          const valid = data.filter(function (r) {
-            return Array.isArray(r.assets) && r.assets.some(function (a) { return a.name.endsWith(".jar"); });
-          });
-          if (valid.length === 0) return;
-          releases = valid;
-          populateReleases();
-          render();
-        })
-        .catch(function () {});
-    })();
-  </script>
-</body>
+		<footer>
+			<p>
+				<strong>CobbleAuth</strong> · By <a href="https://github.com/0kogg" target="_blank" rel="noopener">Ok&ouml;gg</a>
+				&amp; <a href="https://github.com/XxsansxV" target="_blank" rel="noopener">XxsansxV</a> · MIT License
+			</p>
+			<p>
+				<a href="https://github.com/0kogg/CobbleAuth/blob/main/README.md" target="_blank" rel="noopener">README</a> ·
+				<a href="https://github.com/0kogg/CobbleAuth/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a> ·
+				<a href="https://github.com/0kogg/CobbleAuth/blob/main/docs/PROTOCOL.md" target="_blank" rel="noopener">Protocol</a> ·
+				<a href="https://github.com/0kogg/CobbleAuth/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+			</p>
+		</footer>
+	</body>
 </html>
