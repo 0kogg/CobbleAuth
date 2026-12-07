@@ -451,7 +451,9 @@ public final class CobbleAuthCommands {
     private static int help(CommandSourceStack source) {
         boolean isOwner = hasPermission(LEVEL_OWNERS).test(source);
         if (!isOwner) {
-            MutableComponent out = Messages.chat(Component.literal("Your Account").withStyle(ChatFormatting.BOLD))
+            MutableComponent out = Messages.chat(
+                    Component.literal("Your Security & Devices").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
+                            .append(Component.literal(" — pick an option").withStyle(ChatFormatting.DARK_GRAY)))
                     .append("\n  ").append(runAction("[My Devices]", "/cobbleauth mydevices",
                             "View your registered devices", ChatFormatting.AQUA))
                     .append(" ").append(runAction("[Recovery Codes]", "/cobbleauth mydevices recovery",
@@ -463,7 +465,9 @@ public final class CobbleAuthCommands {
             source.sendSuccess(() -> out, false);
             return 1;
         }
-        MutableComponent out = Messages.chat(Component.literal("Commands").withStyle(ChatFormatting.BOLD))
+        MutableComponent out = Messages.chat(
+                Component.literal("Admin Quick Menu").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+                        .append(Component.literal(" — click any action").withStyle(ChatFormatting.DARK_GRAY)))
                 .append("\n  ").append(Component.literal("Whitelist: ").withStyle(ChatFormatting.GRAY))
                 .append(runAction("[Status]", "/cawhitelist", "Check whitelist status", ChatFormatting.GREEN))
                 .append(" ").append(runAction("[On]", "/cawhitelist on", "Enable whitelist", ChatFormatting.GREEN))
@@ -637,8 +641,11 @@ public final class CobbleAuthCommands {
             CobbleAuthApi.fireKeyRevoked(new KeyRevoked(
                     account.internalId, account.name, "", source.getTextName(), true, Instant.now()));
             source.sendSuccess(() -> Messages.chat(
-                    Component.literal("Cleared " + cleared + " device key(s) for " + account.name
-                            + " — their next login will enroll a new key.").withStyle(ChatFormatting.WHITE)),
+                    Component.literal("Wiped ").withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal(String.valueOf(cleared)).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
+                            .append(Component.literal(" device key(s) for ").withStyle(ChatFormatting.WHITE))
+                            .append(Component.literal(account.name).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+                            .append(Component.literal(" — their next login will enroll fresh.").withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException e) {
@@ -661,7 +668,7 @@ public final class CobbleAuthCommands {
                     ? " · " + account.publicKeys.size() + " device" + (account.publicKeys.size() == 1 ? "" : "s")
                     : "";
             out.append("\n  ").append(Component.literal("• ").withStyle(ChatFormatting.DARK_GRAY))
-                    .append(Component.literal(account.name).withStyle(ChatFormatting.WHITE))
+                    .append(Component.literal(account.name).withStyle(modeColor(account.mode), ChatFormatting.BOLD))
                     .append(" ").append(modeBadge(account.mode))
                     .append(Component.literal(devText).withStyle(ChatFormatting.GRAY))
                     .append(" ").append(runAction("[Info]", "/cobbleauth info " + account.name,
@@ -752,7 +759,10 @@ public final class CobbleAuthCommands {
             CobbleAuth.audit().record("allow_device_enroll", source.getTextName(), account.name,
                     "keys=" + account.publicKeys.size());
             source.sendSuccess(() -> Messages.chat(
-                    account.name + " can now enroll 1 new device on their next login."),
+                    Component.literal(account.name).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD)
+                            .append(Component.literal(" can now link ").withStyle(ChatFormatting.WHITE))
+                            .append(Component.literal("1 new device").withStyle(ChatFormatting.AQUA))
+                            .append(Component.literal(" on their next login!").withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException e) {
@@ -787,8 +797,11 @@ public final class CobbleAuthCommands {
             CobbleAuthApi.fireKeyRevoked(new KeyRevoked(
                     account.internalId, account.name, fp, source.getTextName(), false, Instant.now()));
             source.sendSuccess(() -> Messages.chat(
-                    Component.literal("Revoked device #" + index + " (" + fp + ") for " + account.name + ".")
-                            .withStyle(ChatFormatting.WHITE)),
+                    Component.literal("Revoked device ").withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal("#" + index).withStyle(ChatFormatting.GOLD))
+                            .append(Component.literal(" for ").withStyle(ChatFormatting.WHITE))
+                            .append(Component.literal(account.name).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+                            .append(Component.literal(" (" + fp + ").").withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException e) {
@@ -812,8 +825,11 @@ public final class CobbleAuthCommands {
                     account.internalId, account.name, "", source.getTextName(), true, Instant.now()));
             disconnectIfOnline(source, account);
             source.sendSuccess(() -> Messages.chat(
-                    "Revoked all " + cleared + " device(s) for " + account.name
-                            + ". They will enroll a new key on next login."),
+                    Component.literal("Locked out & revoked all ").withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal(String.valueOf(cleared)).withStyle(ChatFormatting.RED, ChatFormatting.BOLD))
+                            .append(Component.literal(" device(s) for ").withStyle(ChatFormatting.WHITE))
+                            .append(Component.literal(account.name).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+                            .append(Component.literal(" — fresh enrollment required.").withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException e) {
@@ -960,8 +976,11 @@ public final class CobbleAuthCommands {
             CobbleAuth.audit().record("recovery_code_used", source.getTextName(), account.name,
                     "remaining=" + account.recoveryHashes.size());
             source.sendSuccess(() -> Messages.chat(
-                    "Recovery code verified for " + account.name + ". Next login can enroll a new device ("
-                            + account.recoveryHashes.size() + " code(s) left)."),
+                    Component.literal("Recovery code accepted for ").withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal(account.name).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD))
+                            .append(Component.literal("! Next login can link a new device ").withStyle(ChatFormatting.GRAY))
+                            .append(Component.literal("(" + account.recoveryHashes.size() + " left)").withStyle(ChatFormatting.AQUA))
+                            .append(Component.literal(".").withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException e) {
@@ -1013,7 +1032,11 @@ public final class CobbleAuthCommands {
                     "days=" + days + " deleted=" + deleted);
             int finalDeleted = deleted;
             source.sendSuccess(() -> Messages.chat(
-                    "Pruned " + finalDeleted + " inactive account(s) older than " + days + " day(s)."),
+                    Component.literal("Pruned ").withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal(String.valueOf(finalDeleted)).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
+                            .append(Component.literal(" inactive account(s) older than ").withStyle(ChatFormatting.WHITE))
+                            .append(Component.literal(days + "d").withStyle(ChatFormatting.AQUA))
+                            .append(Component.literal(".").withStyle(ChatFormatting.GRAY))),
                     true);
             return deleted;
         } catch (IOException e) {
@@ -1062,8 +1085,13 @@ public final class CobbleAuthCommands {
             CobbleAuth.audit().record("account_merge", source.getTextName(), dst.name,
                     "source=" + removedName + " sourceId=" + removedId + " movedKeys=" + moved);
             source.sendSuccess(() -> Messages.chat(
-                    "Merged " + removedName + " into " + dst.name + " ("
-                            + moved + " new key(s) moved; now has " + dst.publicKeys.size() + " key(s))."),
+                    Component.literal("Merged ").withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal(removedName).withStyle(ChatFormatting.YELLOW))
+                            .append(Component.literal(" → ").withStyle(ChatFormatting.DARK_GRAY))
+                            .append(Component.literal(dst.name).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD))
+                            .append(Component.literal(" · ").withStyle(ChatFormatting.DARK_GRAY))
+                            .append(Component.literal(moved + " key(s) moved").withStyle(ChatFormatting.AQUA))
+                            .append(Component.literal(" (" + dst.publicKeys.size() + " total).").withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException | IllegalArgumentException e) {
@@ -1404,13 +1432,19 @@ public final class CobbleAuthCommands {
             String fullSummary = CobbleAuth.reloadConfig();
             CobbleAuth.audit().record("reload_config", source.getTextName(), "cobbleauth.properties", "");
             int maxDevs = CobbleAuth.maxDevicesPerAccount();
+            boolean wlOn = CobbleAuth.whitelistGateEnabled();
+            boolean alertsOn = CobbleAuth.notifyEnrollmentsInChat();
             MutableComponent msg = Messages.chat(
-                    Component.literal("Configuration reloaded").withStyle(style -> style
-                            .withColor(ChatFormatting.WHITE)
+                    Component.literal("Config reloaded!").withStyle(style -> style
+                            .withColor(ChatFormatting.GREEN)
+                            .withBold(true)
                             .withHoverEvent(new HoverEvent.ShowText(Component.literal(fullSummary))))
-                            .append(Component.literal(" · whitelist=" + (CobbleAuth.whitelistGateEnabled() ? "on" : "off")
-                                    + " · max-devices=" + (maxDevs <= 0 ? "unlimited" : maxDevs))
-                                    .withStyle(ChatFormatting.GRAY)));
+                            .append(Component.literal(" · Whitelist ").withStyle(ChatFormatting.GRAY))
+                            .append(Component.literal(wlOn ? "ON" : "OFF").withStyle(wlOn ? ChatFormatting.GREEN : ChatFormatting.YELLOW))
+                            .append(Component.literal(" · Alerts ").withStyle(ChatFormatting.GRAY))
+                            .append(Component.literal(alertsOn ? "ON" : "OFF").withStyle(alertsOn ? ChatFormatting.YELLOW : ChatFormatting.DARK_GRAY))
+                            .append(Component.literal(" · Max devices ").withStyle(ChatFormatting.GRAY))
+                            .append(Component.literal(maxDevs <= 0 ? "∞" : String.valueOf(maxDevs)).withStyle(ChatFormatting.AQUA)));
             source.sendSuccess(() -> msg, true);
             return 1;
         } catch (IOException e) {
@@ -1542,7 +1576,10 @@ public final class CobbleAuthCommands {
                         squatted.internalId, verifiedName, normalizedUuid,
                         source.getTextName(), true, Instant.now()));
                 source.sendSuccess(() -> Messages.chat(
-                        "Reclaimed " + verifiedName + " as Mojang (wiped " + keyCount + " old key(s))."),
+                        Component.literal("Reclaimed ").withStyle(ChatFormatting.WHITE)
+                                .append(Component.literal(verifiedName).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+                                .append(Component.literal(" for Mojang ").withStyle(ChatFormatting.WHITE))
+                                .append(Component.literal("(cleared " + keyCount + " old key(s)).").withStyle(ChatFormatting.GRAY))),
                         true);
                 return 1;
             }
@@ -1568,8 +1605,11 @@ public final class CobbleAuthCommands {
                     source.getTextName(), true, Instant.now()));
             final String finalMovedName = squatted.name;
             source.sendSuccess(() -> Messages.chat(
-                    "Reclaimed " + verifiedName + " as Mojang. Earlier Offline Key account moved safely to "
-                            + finalMovedName + " (" + keyCount + " key(s) kept)."),
+                    Component.literal("Reclaimed ").withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal(verifiedName).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+                            .append(Component.literal(" for Mojang! Earlier account moved safely to ").withStyle(ChatFormatting.GRAY))
+                            .append(Component.literal(finalMovedName).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD))
+                            .append(Component.literal(" (" + keyCount + " key(s) intact).").withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException | IllegalArgumentException e) {
@@ -1613,7 +1653,11 @@ public final class CobbleAuthCommands {
             CobbleAuth.audit().record("admin_rename", source.getTextName(), account.name,
                     "id=" + account.internalId + " old=" + previousName);
             source.sendSuccess(() -> Messages.chat(
-                    "Renamed " + previousName + " -> " + account.name + "."),
+                    Component.literal("Renamed ").withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal(previousName).withStyle(ChatFormatting.YELLOW))
+                            .append(Component.literal(" → ").withStyle(ChatFormatting.DARK_GRAY))
+                            .append(Component.literal(account.name).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD))
+                            .append(Component.literal(".").withStyle(ChatFormatting.WHITE))),
                     true);
             return 1;
         } catch (IOException e) {
@@ -1686,8 +1730,13 @@ public final class CobbleAuthCommands {
             Runnable reply = () -> {
                 if (info.state() == UpdateChecker.State.UPDATE_AVAILABLE) {
                     source.sendSuccess(() -> formatUpdateNotice(info), false);
+                } else if (info.state() == UpdateChecker.State.UP_TO_DATE) {
+                    source.sendSuccess(() -> Messages.chat(
+                            Component.literal("You're up to date! ").withStyle(ChatFormatting.GREEN)
+                                    .append(Component.literal(info.detail()).withStyle(ChatFormatting.GRAY))),
+                            false);
                 } else {
-                    source.sendSuccess(() -> Messages.chat(info.detail()), false);
+                    source.sendSuccess(() -> Messages.chatWarn(info.detail()), false);
                 }
             };
             if (server != null) {
@@ -1700,15 +1749,16 @@ public final class CobbleAuthCommands {
     }
 
     private static Component formatUpdateNotice(UpdateChecker.UpdateInfo info) {
-        MutableComponent link = Component.literal(info.releaseUrl())
+        MutableComponent link = Component.literal("[Open Release]")
                 .withStyle(style -> style
                         .withColor(ChatFormatting.AQUA)
                         .withUnderlined(true)
                         .withClickEvent(new ClickEvent.OpenUrl(URI.create(info.releaseUrl())))
-                        .withHoverEvent(new HoverEvent.ShowText(Component.literal("Open release page"))));
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal("Open " + info.releaseUrl()))));
         return Messages.chat(
-                Component.literal("Update available: " + info.latestVersion()
-                        + " (current: " + info.currentVersion() + ") ").withStyle(ChatFormatting.YELLOW)
+                Component.literal("New update available! ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+                        .append(Component.literal(info.latestVersion()).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD))
+                        .append(Component.literal(" (current: " + info.currentVersion() + ") ").withStyle(ChatFormatting.GRAY))
                         .append(link));
     }
 
@@ -1765,9 +1815,11 @@ public final class CobbleAuthCommands {
                             + " skipped=" + res.skippedExisting());
             int total = res.importedKey() + res.importedPremium();
             source.sendSuccess(() -> Messages.chat(
-                    "Imported " + total + " player(s) from whitelist (" + res.importedKey()
-                            + " Offline Key, " + res.importedPremium() + " Mojang, "
-                            + res.skippedExisting() + " skipped)."),
+                    Component.literal("Imported ").withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal(String.valueOf(total)).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD))
+                            .append(Component.literal(" player(s) from whitelist ").withStyle(ChatFormatting.WHITE))
+                            .append(Component.literal("(" + res.importedKey() + " Offline Key, " + res.importedPremium()
+                                    + " Mojang, " + res.skippedExisting() + " skipped).").withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException e) {
@@ -1787,8 +1839,11 @@ public final class CobbleAuthCommands {
             CobbleAuth.audit().record("import_usernames", source.getTextName(), filename,
                     "key=" + res.importedKey() + " skipped=" + res.skippedExisting());
             source.sendSuccess(() -> Messages.chat(
-                    "Imported " + res.importedKey() + " Offline Key player(s) from " + filename
-                            + " (" + res.skippedExisting() + " skipped)."),
+                    Component.literal("Imported ").withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal(String.valueOf(res.importedKey())).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD))
+                            .append(Component.literal(" Offline Key player(s) from ").withStyle(ChatFormatting.WHITE))
+                            .append(Component.literal(filename).withStyle(ChatFormatting.AQUA))
+                            .append(Component.literal(" (" + res.skippedExisting() + " skipped).").withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException | IllegalArgumentException e) {
@@ -1820,7 +1875,10 @@ public final class CobbleAuthCommands {
                     Component.literal("Enrollment chat alerts turned ").withStyle(ChatFormatting.WHITE)
                             .append(Component.literal(enabled ? "ON" : "OFF")
                                     .withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.YELLOW, ChatFormatting.BOLD))
-                            .append(Component.literal(".").withStyle(ChatFormatting.WHITE))),
+                            .append(Component.literal(enabled
+                                    ? " — admins will get a ping when someone links a new device."
+                                    : " — keeping chat quiet (still logged to server console).")
+                                    .withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException e) {
@@ -1865,13 +1923,16 @@ public final class CobbleAuthCommands {
         };
     }
 
-    private static Component modeBadge(Accounts.Mode mode) {
-        ChatFormatting color = switch (mode) {
+    private static ChatFormatting modeColor(Accounts.Mode mode) {
+        return switch (mode) {
             case PREMIUM -> ChatFormatting.AQUA;
             case KEY -> ChatFormatting.GREEN;
             case FLOODGATE -> ChatFormatting.GOLD;
         };
-        return Component.literal("[" + modeLabel(mode) + "]").withStyle(color);
+    }
+
+    private static Component modeBadge(Accounts.Mode mode) {
+        return Component.literal("[" + modeLabel(mode) + "]").withStyle(modeColor(mode));
     }
 
     private static String formatRelativeTime(long epochMillis) {
@@ -1989,8 +2050,11 @@ public final class CobbleAuthCommands {
             MutableComponent msg = Messages.chat(
                     Component.literal("Whitelist is ").withStyle(ChatFormatting.WHITE)
                             .append(Component.literal(enabled ? "ON" : "OFF")
-                                    .withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.YELLOW, ChatFormatting.BOLD))
-                            .append(Component.literal(" (" + count + " player" + (count == 1 ? "" : "s") + ") ").withStyle(ChatFormatting.GRAY))
+                                    .withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.GOLD, ChatFormatting.BOLD))
+                            .append(Component.literal(" — ").withStyle(ChatFormatting.DARK_GRAY))
+                            .append(Component.literal(String.valueOf(count)).withStyle(ChatFormatting.AQUA))
+                            .append(Component.literal(" player" + (count == 1 ? "" : "s")
+                                    + (enabled ? " allowed " : " saved ")).withStyle(ChatFormatting.GRAY))
                             .append(runAction("[List]", "/cawhitelist list", "Show whitelisted players", ChatFormatting.AQUA))
                             .append(" ")
                             .append(enabled
@@ -1999,9 +2063,11 @@ public final class CobbleAuthCommands {
             source.sendSuccess(() -> msg, false);
         } else {
             MutableComponent msg = Messages.chat(
-                    Component.literal("Whitelist is out of sync ").withStyle(ChatFormatting.YELLOW)
+                    Component.literal("Whitelist is out of sync ").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD)
                             .append(Component.literal("(server=" + (vanillaOn ? "on" : "off")
-                                    + ", mod=" + (gateOn ? "on" : "off") + ", " + count + " players) ").withStyle(ChatFormatting.GRAY))
+                                    + ", mod=" + (gateOn ? "on" : "off") + ", ").withStyle(ChatFormatting.GRAY))
+                            .append(Component.literal(count + " player" + (count == 1 ? "" : "s")).withStyle(ChatFormatting.AQUA))
+                            .append(Component.literal(") ").withStyle(ChatFormatting.GRAY))
                             .append(runAction("[Turn On]", "/cawhitelist on", "Enable and sync whitelist", ChatFormatting.GREEN))
                             .append(" ")
                             .append(runAction("[Turn Off]", "/cawhitelist off", "Disable and sync whitelist", ChatFormatting.RED)));
@@ -2013,11 +2079,13 @@ public final class CobbleAuthCommands {
     private static int whitelistToggle(CommandSourceStack source, boolean enabled) {
         MinecraftServer server = source.getServer();
         if (enabled && server.isUsingWhitelist() && CobbleAuth.whitelistGateEnabled()) {
-            source.sendFailure(Messages.chat(Component.translatable("commands.whitelist.alreadyOn").withStyle(ChatFormatting.RED)));
+            source.sendFailure(Messages.chat(
+                    Component.translatable("commands.whitelist.alreadyOn").withStyle(ChatFormatting.GREEN)));
             return 0;
         }
         if (!enabled && !server.isUsingWhitelist() && !CobbleAuth.whitelistGateEnabled()) {
-            source.sendFailure(Messages.chat(Component.translatable("commands.whitelist.alreadyOff").withStyle(ChatFormatting.RED)));
+            source.sendFailure(Messages.chat(
+                    Component.translatable("commands.whitelist.alreadyOff").withStyle(ChatFormatting.YELLOW)));
             return 0;
         }
         try {
@@ -2026,11 +2094,16 @@ public final class CobbleAuthCommands {
             if (enabled) {
                 server.kickUnlistedPlayers();
             }
+            int count = server.getPlayerList().getWhiteListNames().length;
             CobbleAuth.audit().record(enabled ? "whitelist_on" : "whitelist_off",
                     source.getTextName(), "whitelist", enabled ? "enabled" : "disabled");
             source.sendSuccess(() -> Messages.chat(
                     Component.translatable(enabled ? "commands.whitelist.enabled" : "commands.whitelist.disabled")
-                            .withStyle(ChatFormatting.WHITE)),
+                            .withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.YELLOW, ChatFormatting.BOLD)
+                            .append(Component.literal(enabled
+                                    ? " — only invited players can join (" + count + " on list)."
+                                    : " — anyone can join (keys & Mojang checks still protect accounts).")
+                                    .withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException e) {
@@ -2044,27 +2117,33 @@ public final class CobbleAuthCommands {
         String[] names = source.getServer().getPlayerList().getWhiteListNames();
         if (names.length == 0) {
             source.sendSuccess(() -> Messages.chat(
-                    Component.translatable("commands.whitelist.none").withStyle(ChatFormatting.GRAY)), false);
+                    Component.translatable("commands.whitelist.none").withStyle(ChatFormatting.GRAY)
+                            .append(Component.literal(" — ").withStyle(ChatFormatting.DARK_GRAY))
+                            .append(suggestAction("[+ Add Player]", "/cawhitelist add ", "Invite someone to the whitelist", ChatFormatting.GREEN))),
+                    false);
             return 0;
         }
         MutableComponent playerList = Component.empty();
         for (int i = 0; i < names.length; i++) {
             if (i > 0) {
-                playerList.append(Component.literal(", ").withStyle(ChatFormatting.GRAY));
+                playerList.append(Component.literal(", ").withStyle(ChatFormatting.DARK_GRAY));
             }
             String name = names[i];
             Accounts.Account acc = CobbleAuth.accounts().byCurrentName(name).orElse(null);
+            ChatFormatting nameColor = acc == null ? ChatFormatting.YELLOW : modeColor(acc.mode);
             String hover = acc == null
                     ? "Awaiting first join\nClick to remove from whitelist"
                     : modeLabel(acc.mode)
                             + (acc.mode == Accounts.Mode.KEY ? " (" + acc.publicKeys.size() + " key" + (acc.publicKeys.size() == 1 ? "" : "s") + ")" : "")
                             + "\nClick to view player details";
             String clickCmd = acc == null ? "/cawhitelist remove " + name : "/cobbleauth info " + name;
-            playerList.append(suggestAction(name, clickCmd, hover, ChatFormatting.WHITE));
+            playerList.append(suggestAction(name, clickCmd, hover, nameColor));
         }
         source.sendSuccess(() -> Messages.chat(
-                Component.translatable("commands.whitelist.list", names.length, playerList)
-                        .withStyle(ChatFormatting.GRAY)),
+                Component.translatable("commands.whitelist.list",
+                                Component.literal(String.valueOf(names.length)).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD),
+                                playerList)
+                        .withStyle(ChatFormatting.WHITE)),
                 false);
         return names.length;
     }
@@ -2093,17 +2172,20 @@ public final class CobbleAuthCommands {
             });
             if (!added) {
                 source.sendFailure(Messages.chat(
-                        Component.translatable("commands.whitelist.add.failed").withStyle(ChatFormatting.RED)));
+                        Component.literal(trimmed).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
+                                .append(Component.literal(" is already on the whitelist.").withStyle(ChatFormatting.YELLOW))));
                 return 0;
             }
             CobbleAuth.audit().record("whitelist_add", source.getTextName(), trimmed,
                     optionalMode == null ? "auto-type" : "mode=" + optionalMode);
             MutableComponent msg = Messages.chat(
                     Component.translatable("commands.whitelist.add.success",
-                                    Component.literal(trimmed).withStyle(ChatFormatting.GREEN))
+                                    Component.literal(trimmed).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD))
                             .withStyle(ChatFormatting.WHITE));
             if (optionalMode != null) {
-                msg.append(Component.literal(" · " + modeLabel(optionalMode)).withStyle(ChatFormatting.GRAY));
+                msg.append(" ").append(modeBadge(optionalMode));
+            } else {
+                msg.append(Component.literal(" — ready to join!").withStyle(ChatFormatting.GRAY));
             }
             source.sendSuccess(() -> msg, true);
             return 1;
@@ -2128,7 +2210,8 @@ public final class CobbleAuthCommands {
             });
             if (removed == 0) {
                 source.sendFailure(Messages.chat(
-                        Component.translatable("commands.whitelist.remove.failed").withStyle(ChatFormatting.RED)));
+                        Component.literal(trimmed).withStyle(ChatFormatting.AQUA)
+                                .append(Component.literal(" is not on the whitelist.").withStyle(ChatFormatting.RED))));
                 return 0;
             }
             if (server.isUsingWhitelist()) {
@@ -2137,7 +2220,7 @@ public final class CobbleAuthCommands {
             CobbleAuth.audit().record("whitelist_remove", source.getTextName(), trimmed, "removed=" + removed);
             MutableComponent msg = Messages.chat(
                     Component.translatable("commands.whitelist.remove.success",
-                                    Component.literal(trimmed).withStyle(ChatFormatting.YELLOW))
+                                    Component.literal(trimmed).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
                             .withStyle(ChatFormatting.WHITE));
             if (account != null) {
                 msg.append(" ").append(suggestAction("[Delete Account]", "/cobbleauth unauthorize " + account.name,
@@ -2157,8 +2240,11 @@ public final class CobbleAuthCommands {
         try {
             server.getPlayerList().reloadWhiteList();
             CobbleAuth.reloadConfig();
+            int count = server.getPlayerList().getWhiteListNames().length;
             source.sendSuccess(() -> Messages.chat(
-                    Component.translatable("commands.whitelist.reloaded").withStyle(ChatFormatting.WHITE)),
+                    Component.translatable("commands.whitelist.reloaded").withStyle(ChatFormatting.GREEN)
+                            .append(Component.literal(" (" + count + " player" + (count == 1 ? "" : "s") + ").")
+                                    .withStyle(ChatFormatting.GRAY))),
                     true);
             return 1;
         } catch (IOException e) {
