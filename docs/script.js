@@ -378,6 +378,8 @@
       const hash = window.location.hash;
       if (hash === "#top") {
         setNavCurrent("");
+      } else if (hash === "#client-setup" || hash === "#server-setup") {
+        setNavCurrent("#setup");
       } else {
         setNavCurrent(hash);
       }

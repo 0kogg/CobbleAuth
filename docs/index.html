@@ -135,45 +135,42 @@
 				</details>
 			</div>
 
-			<section class="audience" aria-label="Who needs the client mod?">
-				<div class="audience-grid">
-					<div class="audience-card">
-						<div class="audience-head">
-							<strong>Mojang / Premium</strong>
-							<span class="badge">No mod needed</span>
-						</div>
-						<p>Verified automatically against Mojang&rsquo;s session server.</p>
+			<section id="setup" class="setup-section" aria-labelledby="setup-heading">
+				<h2 id="setup-heading" class="section">Setup</h2>
+
+				<div class="setup-part">
+					<h3 id="client-setup" class="subsection">Client</h3>
+					<div class="note">
+						<strong>Mojang or Bedrock player?</strong> No client mod is needed&mdash;just join the server. Mojang (Premium) accounts verify automatically, and Bedrock players verify through Geyser + Floodgate.
 					</div>
-					<div class="audience-card">
-						<div class="audience-head">
-							<strong>Offline / Cracked</strong>
-							<span class="badge badge-accent">Client mod</span>
-						</div>
-						<p>Install CobbleAuth on your client; signs in automatically with a local device key.</p>
+					<ol class="steps">
+						<li>Drop the CobbleAuth jar into your client&rsquo;s <code>mods/</code> folder (+ Fabric API on Fabric).</li>
+						<li>Join the server&mdash;your local device key is created and enrolled automatically on first connect.</li>
+					</ol>
+					<div class="caution">
+						<strong>Caution:</strong> never share <code>config/client.key</code> or <code>cobbleauth-DoNotCopyThisFolder/</code>&mdash;anyone with your key can sign in as you.
 					</div>
-					<div class="audience-card">
-						<div class="audience-head">
-							<strong>Bedrock (Geyser)</strong>
-							<span class="badge">No mod needed</span>
-						</div>
-						<p>Verified through Floodgate so Java clients cannot spoof Bedrock names.</p>
+				</div>
+
+				<div class="setup-part">
+					<h3 id="server-setup" class="subsection">Server</h3>
+					<ol class="steps">
+						<li>Drop the CobbleAuth jar into your server&rsquo;s <code>mods/</code> folder (+ Fabric API on Fabric).</li>
+						<li>
+							Set these two options in <code>server.properties</code> and restart:
+							<div class="code-block">
+								<pre id="server-props">online-mode=false
+enforce-secure-profile=false</pre>
+								<button type="button" class="copy-btn" data-copy-target="server-props" aria-label="Copy server.properties snippet">Copy</button>
+							</div>
+						</li>
+						<li><em>(Optional)</em> Enable a whitelist with <code>/cawhitelist on</code> and allow players with <code>/cawhitelist add &lt;player&gt;</code>.</li>
+					</ol>
+					<div class="caution">
+						<strong>Caution:</strong> never share <code>config/server.key</code>&mdash;keep it out of public backups or shared server packs.
 					</div>
 				</div>
 			</section>
-
-			<h2 id="setup" class="section">Setup</h2>
-			<p><strong>Server:</strong> drop jar in <code>mods/</code> (+ Fabric API on Fabric), set in <code>server.properties</code>, restart:</p>
-			<div class="code-block">
-				<pre id="server-props">online-mode=false
-enforce-secure-profile=false</pre>
-				<button type="button" class="copy-btn" data-copy-target="server-props" aria-label="Copy server.properties snippet">Copy</button>
-			</div>
-			<p><strong>Whitelist:</strong>
-			<code>/cawhitelist on</code> and <code>/cawhitelist add &lt;player&gt;</code> · <strong>Offline client:</strong> drop jar in <code>mods/</code> and join.</p>
-
-			<div class="caution">
-				<strong>Caution:</strong> never share <code>config/client.key</code>, <code>cobbleauth-DoNotCopyThisFolder/</code>, or <code>config/server.key</code>.
-			</div>
 		</main>
 
 		<footer>
