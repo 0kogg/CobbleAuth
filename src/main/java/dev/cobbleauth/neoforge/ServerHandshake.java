@@ -9,23 +9,18 @@ import dev.cobbleauth.common.CobbleAuth;
 import dev.cobbleauth.common.CobbleAuthCommands;
 import dev.cobbleauth.common.FloodgateLoginState;
 import dev.cobbleauth.common.HandshakeWire;
+import dev.cobbleauth.common.LoginProfileHelper;
 import dev.cobbleauth.common.Messages;
 import dev.cobbleauth.common.NettyTransportCipher;
 import dev.cobbleauth.common.ServerHandshakeLogic;
 import dev.cobbleauth.common.TransportCrypto;
-import dev.cobbleauth.common.WhitelistSupport;
 import dev.cobbleauth.mixin.accessor.ConnectionAccessor;
 import dev.cobbleauth.mixin.accessor.ServerLoginAccessor;
 import io.netty.channel.Channel;
-import java.io.IOException;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.SocketAddress;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.Map;
-import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -34,8 +29,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.login.ClientboundCustomQueryPacket;
 import net.minecraft.network.protocol.login.ServerboundCustomQueryAnswerPacket;
 import net.minecraft.server.network.ServerLoginPacketListenerImpl;
-import net.minecraft.server.players.NameAndId;
-import net.minecraft.server.players.UserWhiteListEntry;
 
 // NeoForge login-phase server side of the Ed25519 challenge-response handshake.
 public final class ServerHandshake {
@@ -88,7 +81,7 @@ public final class ServerHandshake {
             return true;
         }
 
-        String name = normalizeName(handler.getUserName());
+        String name = ServerHandshakeLogic.normalizeName(handler.getUserName());
         Accounts.Account byName = CobbleAuth.accounts().byCurrentName(name).orElse(null);
         GameProfile authenticatedProfile = accessor.getAuthenticatedProfile();
         Accounts.Account byUuid = (authenticatedProfile != null && authenticatedProfile.id() != null)
@@ -101,7 +94,7 @@ public final class ServerHandshake {
             return true;
         }
 
-        String ip = remoteIp(connection.getRemoteAddress());
+        String ip = ServerHandshakeLogic.remoteIp(connection.getRemoteAddress());
         if (!CobbleAuth.limiter().allow(ip)) {
             STATES.put(handler, new LoginState(Status.REJECTED, name, ip, null));
             CobbleAuth.stats().recordRateLimited();
@@ -221,7 +214,14 @@ public final class ServerHandshake {
                 return;
             }
 
-            String sessionBlock = applyStableProfile(handler, connection, verified.account(), verified.clientKey());
+            String sessionBlock = LoginProfileHelper.applyStableProfile(
+                    handler,
+                    connection,
+                    verified.account(),
+                    verified.clientKey(),
+                    kick("session_replaced"),
+                    verified.inviteRedeemed(),
+                    verified.inviteToken());
             if (sessionBlock != null) {
                 if (state.timeoutFuture != null) {
                     state.timeoutFuture.cancel(false);
@@ -261,78 +261,22 @@ public final class ServerHandshake {
         return true;
     }
 
-    private static String applyStableProfile(
-            ServerLoginPacketListenerImpl handler,
-            Connection connection,
-            Accounts.Account account,
-            String clientKey) {
-        if (account == null || account.profileUuid == null || account.profileUuid.isEmpty()) {
-            return null;
-        }
-        try {
-            UUID stable = UUID.fromString(account.profileUuid);
-            ServerLoginAccessor accessor = (ServerLoginAccessor) (Object) handler;
-            GameProfile current = accessor.getAuthenticatedProfile();
-            if (current == null) {
-                return null;
-            }
-            GameProfile effective = (stable.equals(current.id()) && account.name.equals(current.name()))
-                    ? current
-                    : new GameProfile(stable, account.name, current.properties());
-
-            String sessionBlock = CobbleAuth.sessions().openSession(
-                    effective.id(),
-                    "login-" + System.identityHashCode(handler),
-                    clientKey,
-                    CobbleAuth.sessionPolicy(),
-                    CobbleAuth.maxSessionsPerAccount(),
-                    () -> {
-                        if (connection != null && connection.isConnected()) {
-                            connection.disconnect(kick("session_replaced"));
-                        }
-                    });
-            if (sessionBlock != null) {
-                return sessionBlock;
-            }
-
-            accessor.setAuthenticatedProfile(effective);
-            WhitelistSupport.syncOnLogin(accessor.getServer(), effective, account);
-            return null;
-        } catch (RuntimeException e) {
-            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed to apply stable profile", e);
-            return null;
-        }
-    }
-
     private static void sendResult(
             Connection connection,
             LoginState state,
             boolean accepted,
             String reason,
             boolean transportEncryption) {
-        byte[] bytes = HandshakeWire.encodeResult(
-                new HandshakeWire.AuthResult(accepted, reason, transportEncryption));
+        byte[] bytes = HandshakeWire.encodeResult(new HandshakeWire.AuthResult(
+                ServerHandshakeLogic.serverProtocolHeader(), accepted, reason, transportEncryption));
         int txId = LoginPayloads.nextTransactionId();
         state.resultTxId = txId;
         connection.send(new ClientboundCustomQueryPacket(
                 txId, new LoginPayloads.RawQueryPayload(LoginPayloads.RESULT, bytes)));
     }
 
-    private static String remoteIp(SocketAddress remote) {
-        if (remote instanceof InetSocketAddress inet) {
-            InetAddress addr = inet.getAddress();
-            return addr != null ? addr.getHostAddress() : inet.getHostString();
-        }
-        return remote == null ? "unknown" : remote.toString();
-    }
-
-    private static String normalizeName(String connectionInfo) {
-        int index = connectionInfo.lastIndexOf(" (");
-        return index == -1 ? connectionInfo : connectionInfo.substring(0, index);
-    }
-
     private static Component kick(String reason) {
-        return Messages.kick(reason);
+        return Messages.versionKick(reason);
     }
 }
 *///?}

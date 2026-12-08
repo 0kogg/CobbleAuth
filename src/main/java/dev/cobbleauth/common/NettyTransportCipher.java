@@ -8,6 +8,7 @@ import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.MessageToByteEncoder;
 import java.security.GeneralSecurityException;
 import java.util.List;
+import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 
 /**
@@ -58,11 +59,13 @@ public final class NettyTransportCipher {
     public static final class Encoder extends MessageToByteEncoder<ByteBuf> {
         private final SecretKey key;
         private final byte[] ivPrefix;
+        private final Cipher cipher;
         private long sequence = 0L;
 
         public Encoder(SecretKey key, byte[] ivPrefix) {
             this.key = key;
             this.ivPrefix = ivPrefix.clone();
+            this.cipher = initCipher();
         }
 
         @Override
@@ -73,7 +76,7 @@ public final class NettyTransportCipher {
             }
             byte[] plain = new byte[len];
             msg.readBytes(plain);
-            byte[] sealed = TransportCrypto.sealFrame(key, ivPrefix, sequence++, plain);
+            byte[] sealed = TransportCrypto.sealFrame(cipher, key, ivPrefix, sequence++, plain);
             out.writeInt(sealed.length);
             out.writeBytes(sealed);
         }
@@ -82,11 +85,13 @@ public final class NettyTransportCipher {
     public static final class Decoder extends ByteToMessageDecoder {
         private final SecretKey key;
         private final byte[] ivPrefix;
+        private final Cipher cipher;
         private long sequence = 0L;
 
         public Decoder(SecretKey key, byte[] ivPrefix) {
             this.key = key;
             this.ivPrefix = ivPrefix.clone();
+            this.cipher = initCipher();
         }
 
         @Override
@@ -107,13 +112,21 @@ public final class NettyTransportCipher {
             in.readBytes(sealed);
             byte[] plain;
             try {
-                plain = TransportCrypto.openFrame(key, ivPrefix, sequence++, sealed);
+                plain = TransportCrypto.openFrame(cipher, key, ivPrefix, sequence++, sealed);
             } catch (GeneralSecurityException e) {
                 throw new DecoderException("CobbleAuth encrypted frame authentication failed", e);
             }
             ByteBuf buf = ctx.alloc().buffer(plain.length);
             buf.writeBytes(plain);
             out.add(buf);
+        }
+    }
+
+    private static Cipher initCipher() {
+        try {
+            return TransportCrypto.newAesGcmCipher();
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("AES/GCM/NoPadding cipher unavailable", e);
         }
     }
 }

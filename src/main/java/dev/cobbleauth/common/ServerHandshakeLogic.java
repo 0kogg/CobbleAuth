@@ -2,6 +2,9 @@ package dev.cobbleauth.common;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.PrivateKey;
@@ -17,6 +20,7 @@ public final class ServerHandshakeLogic {
             String nonce,
             long timestamp,
             PrivateKey serverEphemeralX25519Private,
+            int serverMinProtocol,
             byte[] encodedBytes) {
     }
 
@@ -25,12 +29,26 @@ public final class ServerHandshakeLogic {
             String reasonCode,
             Accounts.Account account,
             boolean newlyEnrolled,
+            boolean inviteRedeemed,
+            String inviteToken,
             String clientKey,
             String clientVersion,
+            int negotiatedProtocol,
             TransportCrypto.SessionKeys transportKeys) {
+
+        static VerifiedProof fail(String reasonCode, String clientKey, String clientVersion) {
+            return new VerifiedProof(false, reasonCode, null, false, false, "", clientKey, clientVersion, 0, null);
+        }
     }
 
     private ServerHandshakeLogic() {
+    }
+
+    public static HandshakeWire.ProtocolHeader serverProtocolHeader() {
+        int minProtocol = CobbleAuth.minProtocol();
+        int maxProtocol = Math.max(minProtocol, HandshakeWire.CURRENT_PROTOCOL_VERSION);
+        return HandshakeWire.ProtocolHeader.serverDefault(
+                minProtocol, maxProtocol, CobbleAuth.VERSION, CobbleAuth.downloadUrl());
     }
 
     public static IssuedChallenge issueChallenge() throws GeneralSecurityException {
@@ -55,9 +73,10 @@ public final class ServerHandshakeLogic {
                         timestamp,
                         serverX25519Pub));
 
+        HandshakeWire.ProtocolHeader header = serverProtocolHeader();
         byte[] encodedBytes = HandshakeWire.encodeChallenge(new HandshakeWire.Challenge(
-                nonce, CobbleAuth.SERVER_ID, encodedServerKey, timestamp, signature, serverX25519Pub));
-        return new IssuedChallenge(nonce, timestamp, serverX25519Priv, encodedBytes);
+                header, nonce, CobbleAuth.SERVER_ID, encodedServerKey, timestamp, signature, serverX25519Pub));
+        return new IssuedChallenge(nonce, timestamp, serverX25519Priv, header.minProtocol(), encodedBytes);
     }
 
     public static VerifiedProof verifyProof(
@@ -68,7 +87,7 @@ public final class ServerHandshakeLogic {
         if (proofData == null || proofData.length == 0) {
             CobbleAuth.limiter().recordFailure(ip);
             CobbleAuth.stats().recordFailure("malformed_proof");
-            return new VerifiedProof(false, "malformed_proof", null, false, "", "0.0.0", null);
+            return VerifiedProof.fail("malformed_proof", "", "0.0.0");
         }
         ByteBuf in = Unpooled.wrappedBuffer(proofData);
         try {
@@ -89,14 +108,19 @@ public final class ServerHandshakeLogic {
         } catch (RuntimeException e) {
             CobbleAuth.limiter().recordFailure(ip);
             CobbleAuth.stats().recordFailure("malformed_proof");
-            return new VerifiedProof(false, "malformed_proof", null, false, "", "0.0.0", null);
+            return VerifiedProof.fail("malformed_proof", "", "0.0.0");
+        }
+
+        if (proof.header().maxProtocol() < issued.serverMinProtocol()
+                || proof.header().minProtocol() > HandshakeWire.CURRENT_PROTOCOL_VERSION) {
+            CobbleAuth.stats().recordFailure("upgrade_required");
+            return VerifiedProof.fail("upgrade_required", proof.clientKey(), proof.version());
         }
 
         if (!issued.nonce().equals(proof.nonce()) || proof.timestamp() != issued.timestamp()) {
             CobbleAuth.limiter().recordFailure(ip);
             CobbleAuth.stats().recordFailure("challenge_mismatch");
-            return new VerifiedProof(
-                    false, "challenge_mismatch", null, false, proof.clientKey(), proof.version(), null);
+            return VerifiedProof.fail("challenge_mismatch", proof.clientKey(), proof.version());
         }
 
         String minVersion = CobbleAuth.minClientVersion();
@@ -109,8 +133,7 @@ public final class ServerHandshakeLogic {
             if (outdated) {
                 CobbleAuth.limiter().recordFailure(ip);
                 CobbleAuth.stats().recordFailure("client_outdated");
-                return new VerifiedProof(
-                        false, "client_outdated", null, false, proof.clientKey(), proof.version(), null);
+                return VerifiedProof.fail("client_outdated", proof.clientKey(), proof.version());
             }
         }
 
@@ -122,10 +145,16 @@ public final class ServerHandshakeLogic {
                 proof.timestamp(),
                 proof.clientX25519Public());
         Verifier.Result result = Verifier.verify(
-                ip, playerName, proof.clientKey(), proof.signature(), transcript, proof.nonce());
+                ip,
+                playerName,
+                proof.clientKey(),
+                proof.signature(),
+                transcript,
+                proof.nonce(),
+                proof.inviteToken(),
+                proof.linkCode());
         if (!result.accepted()) {
-            return new VerifiedProof(
-                    false, result.reason(), null, false, proof.clientKey(), proof.version(), null);
+            return VerifiedProof.fail(result.reason(), proof.clientKey(), proof.version());
         }
 
         TransportCrypto.SessionKeys sessionKeys = null;
@@ -143,18 +172,34 @@ public final class ServerHandshakeLogic {
             } catch (GeneralSecurityException | IllegalArgumentException e) {
                 CobbleAuth.limiter().recordFailure(ip);
                 CobbleAuth.stats().recordFailure("malformed_proof");
-                return new VerifiedProof(
-                        false, "malformed_proof", null, false, proof.clientKey(), proof.version(), null);
+                return VerifiedProof.fail("malformed_proof", proof.clientKey(), proof.version());
             }
         }
 
+        int negotiated = Math.min(HandshakeWire.CURRENT_PROTOCOL_VERSION, proof.header().maxProtocol());
         return new VerifiedProof(
                 true,
                 result.reason(),
                 result.account(),
                 result.newlyEnrolled(),
+                result.inviteRedeemed(),
+                proof.inviteToken(),
                 proof.clientKey(),
                 proof.version(),
+                negotiated,
                 sessionKeys);
+    }
+
+    public static String remoteIp(SocketAddress remote) {
+        if (remote instanceof InetSocketAddress inet) {
+            InetAddress addr = inet.getAddress();
+            return addr != null ? addr.getHostAddress() : inet.getHostString();
+        }
+        return remote == null ? "unknown" : remote.toString();
+    }
+
+    public static String normalizeName(String connectionInfo) {
+        int index = connectionInfo.lastIndexOf(" (");
+        return index == -1 ? connectionInfo : connectionInfo.substring(0, index);
     }
 }

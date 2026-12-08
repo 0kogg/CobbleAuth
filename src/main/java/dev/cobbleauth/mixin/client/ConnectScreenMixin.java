@@ -4,6 +4,7 @@ import dev.cobbleauth.client.CobbleAuthPassphraseScreen;
 import dev.cobbleauth.client.CobbleAuthPinMismatchScreen;
 import dev.cobbleauth.client.ScreenCompat;
 import dev.cobbleauth.common.ClientConfig;
+import dev.cobbleauth.common.ClientHandshakeLogic;
 import dev.cobbleauth.common.ClientKeystore;
 import dev.cobbleauth.common.InvitePin;
 import java.util.Optional;
@@ -38,6 +39,9 @@ public abstract class ConnectScreenMixin {
             Optional<InvitePin.ParsedInvite> inviteOpt = InvitePin.parse(serverData.ip);
             if (inviteOpt.isPresent()) {
                 InvitePin.ParsedInvite invite = inviteOpt.get();
+                if (!invite.inviteToken().isEmpty()) {
+                    ClientHandshakeLogic.rememberInviteToken(invite.normalizedPinKey(), invite.inviteToken());
+                }
                 String cleanHost = InvitePin.extractHost(serverData.ip);
                 ServerData cleanData = new ServerData(serverData.name, cleanHost, serverData.type());
                 if (ClientConfig.values().autoAcceptInvitePins()) {

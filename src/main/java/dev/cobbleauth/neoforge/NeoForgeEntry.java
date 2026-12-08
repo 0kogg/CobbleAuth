@@ -43,6 +43,7 @@ public final class NeoForgeEntry {
         NeoForge.EVENT_BUS.addListener(Commands::register);
         NeoForge.EVENT_BUS.addListener((ServerAboutToStartEvent event) -> {
             var server = event.getServer();
+            CobbleAuthCommands.installServerHooks(server);
             CobbleAuth.setAutoEnrollGate(name -> {
                 if (!CobbleAuth.whitelistGateEnabled()) {
                     return true;

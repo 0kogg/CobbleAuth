@@ -74,3 +74,7 @@ docker run --rm cobbleauth-ci
 - Relevant unit tests added/updated under `src/test/java/dev/cobbleauth/common/`.
 - Fabric and NeoForge runtime smoke checks pass for login-path or loader changes.
 - Documentation (`README.md`, `DESIGN.md`, `docs/PROTOCOL.md`, `ROADMAP.md`) stays aligned with code.
+
+## Community Translations
+
+Language files live under `src/main/resources/assets/cobbleauth/lang/` with `en_us.json` as the source locale (`crowdin.yml` is preconfigured for Crowdin GitHub sync). Keep `"Solution:\n"` headers and `%s` placeholders intact when translating — the test suite validates key and placeholder parity across all bundled locales.

@@ -13,21 +13,21 @@
   const THEME_MODES = ["auto", "light", "dark"];
   const FALLBACK = [
     {
-      tag_name: "v1.0.0",
+      tag_name: "v1.1.0",
       prerelease: false,
-      html_url: RELEASES_URL + "/tag/v1.0.0",
+      html_url: RELEASES_URL + "/tag/v1.1.0",
       assets: [
-        "cobbleauth-fabric-1.0.0+26.3.jar",
-        "cobbleauth-fabric-1.0.0+26.2.jar",
-        "cobbleauth-fabric-1.0.0+26.1.2.jar",
-        "cobbleauth-neoforge-1.0.0+26.3.jar",
-        "cobbleauth-neoforge-1.0.0+26.2.jar",
-        "cobbleauth-neoforge-1.0.0+26.1.2.jar",
+        "cobbleauth-fabric-1.1.0+26.3.jar",
+        "cobbleauth-fabric-1.1.0+26.2.jar",
+        "cobbleauth-fabric-1.1.0+26.1.2.jar",
+        "cobbleauth-neoforge-1.1.0+26.3.jar",
+        "cobbleauth-neoforge-1.1.0+26.2.jar",
+        "cobbleauth-neoforge-1.1.0+26.1.2.jar",
         "SHA256SUMS.txt"
       ].map(function (name) {
         return {
           name: name,
-          browser_download_url: RELEASES_URL + "/download/v1.0.0/" + name
+          browser_download_url: RELEASES_URL + "/download/v1.1.0/" + name
         };
       })
     }

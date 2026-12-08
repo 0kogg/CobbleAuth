@@ -30,9 +30,9 @@ public class CobbleAuthClientScreen extends Screen {
     }
 
     private record SettingItem(
-            String title,
-            String subtitle,
-            String valueText,
+            Component title,
+            Component subtitle,
+            Component valueText,
             int valueColor) {
     }
 
@@ -64,7 +64,7 @@ public class CobbleAuthClientScreen extends Screen {
     }
 
     public CobbleAuthClientScreen(Screen parent, Tab initialTab) {
-        super(Component.literal("CobbleAuth Client"));
+        super(Component.translatable("cobbleauth.gui.client.title"));
         this.parent = parent;
         this.activeTab = initialTab == null ? Tab.DEVICE : initialTab;
     }
@@ -104,21 +104,23 @@ public class CobbleAuthClientScreen extends Screen {
         int tabWidth = (this.panelWidth - tabGap * 2) / 3;
         int tabY = this.panelTop - 22;
 
-        Button deviceTab = Button.builder(Component.literal("Device & Key"), b -> switchTab(Tab.DEVICE))
+        Button deviceTab = Button.builder(
+                        Component.translatable("cobbleauth.gui.tab.device"), b -> switchTab(Tab.DEVICE))
                 .bounds(this.panelLeft, tabY, tabWidth, 18)
                 .build();
         deviceTab.active = this.activeTab != Tab.DEVICE;
         this.addRenderableWidget(deviceTab);
 
         Button pinsTab = Button.builder(
-                        Component.literal("Pins (" + this.pinEntries.size() + ")"),
+                        Component.translatable("cobbleauth.gui.tab.pins", this.pinEntries.size()),
                         b -> switchTab(Tab.PINS))
                 .bounds(this.panelLeft + tabWidth + tabGap, tabY, tabWidth, 18)
                 .build();
         pinsTab.active = this.activeTab != Tab.PINS;
         this.addRenderableWidget(pinsTab);
 
-        Button settingsTab = Button.builder(Component.literal("Client Config"), b -> switchTab(Tab.SETTINGS))
+        Button settingsTab = Button.builder(
+                        Component.translatable("cobbleauth.gui.tab.settings"), b -> switchTab(Tab.SETTINGS))
                 .bounds(this.panelLeft + (tabWidth + tabGap) * 2, tabY,
                         this.panelWidth - (tabWidth + tabGap) * 2, 18)
                 .build();
@@ -135,7 +137,7 @@ public class CobbleAuthClientScreen extends Screen {
         }
 
         int doneY = Math.min(this.height - 24, this.panelBottom + 14);
-        this.addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose())
+        this.addRenderableWidget(Button.builder(Component.translatable("cobbleauth.gui.done"), b -> onClose())
                 .bounds(centerX - 56, doneY, 112, 18)
                 .build());
     }
@@ -144,9 +146,12 @@ public class CobbleAuthClientScreen extends Screen {
         int left = this.panelLeft + 10;
         int right = this.panelRight - 10;
 
-        this.addRenderableWidget(Button.builder(Component.literal("Detect"), b -> {
+        this.addRenderableWidget(Button.builder(Component.translatable("cobbleauth.gui.device.detect"), b -> {
             OsKeyring.Detection det = ClientKeystore.refreshKeyringDetection();
-            setStatus("OS Keyring: " + det.kind().displayName() + " (" + det.detail() + ")",
+            setStatus(Component.translatable(
+                            "cobbleauth.gui.device.keyring_detected",
+                            det.kind().displayName(),
+                            det.detail()),
                     det.available() ? 0xFF55FF55 : 0xFFFFD166);
             rebuildScreen();
         }).bounds(right - 54, this.panelTop + 26, 54, 16).build());
@@ -155,14 +160,16 @@ public class CobbleAuthClientScreen extends Screen {
         int btnGap = 5;
         int totalW = right - left;
         int btnW = (totalW - btnGap * 2) / 3;
-        this.addRenderableWidget(Button.builder(Component.literal("Copy Device ID"), b -> copyFingerprint())
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("cobbleauth.gui.device.copy_id"), b -> copyFingerprint())
                 .bounds(left, actionY, btnW, 18)
                 .build());
-        this.addRenderableWidget(Button.builder(Component.literal("Copy Public Key"), b -> copyPublicKey())
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("cobbleauth.gui.device.copy_pub"), b -> copyPublicKey())
                 .bounds(left + btnW + btnGap, actionY, btnW, 18)
                 .build());
         this.addRenderableWidget(Button.builder(
-                        Component.literal("Transfer / Rotate"),
+                        Component.translatable("cobbleauth.gui.device.transfer_rotate"),
                         b -> ScreenCompat.setScreen(this.minecraft, new CobbleAuthBundleScreen(this)))
                 .bounds(left + (btnW + btnGap) * 2, actionY, totalW - (btnW + btnGap) * 2, 18)
                 .build());
@@ -170,28 +177,31 @@ public class CobbleAuthClientScreen extends Screen {
         int securityY = actionY + 24;
         if (ClientKeystore.isLocked()) {
             this.addRenderableWidget(Button.builder(
-                            Component.literal("Unlock Keystore"),
+                            Component.translatable("cobbleauth.gui.device.unlock"),
                             b -> ScreenCompat.setScreen(this.minecraft, new CobbleAuthPassphraseScreen(
                                     this, () -> ScreenCompat.setScreen(this.minecraft, this))))
                     .bounds(left, securityY, 128, 18)
                     .build());
         } else if (ClientKeystore.isEncryptedOnDisk() && !ClientKeystore.isOsKeyringBacked()) {
-            this.addRenderableWidget(Button.builder(Component.literal("Lock Now"), b -> handleLockNow())
+            this.addRenderableWidget(Button.builder(
+                            Component.translatable("cobbleauth.gui.device.lock_now"), b -> handleLockNow())
                     .bounds(left, securityY, 76, 18)
                     .build());
             this.addRenderableWidget(Button.builder(
-                            Component.literal("Change Passphrase..."),
+                            Component.translatable("cobbleauth.gui.device.change_passphrase"),
                             b -> ScreenCompat.setScreen(this.minecraft, new CobbleAuthPassphraseManageScreen(this)))
                     .bounds(left + 82, securityY, 138, 18)
                     .build());
         } else {
             this.addRenderableWidget(Button.builder(
-                            Component.literal("Passphrase Lock..."),
+                            Component.translatable("cobbleauth.gui.device.passphrase_lock"),
                             b -> ScreenCompat.setScreen(this.minecraft, new CobbleAuthPassphraseManageScreen(this)))
                     .bounds(left, securityY, 124, 18)
                     .build());
             this.addRenderableWidget(Button.builder(
-                            Component.literal("Mode: " + ClientConfig.values().keystoreMode().configValue()),
+                            Component.translatable(
+                                    "cobbleauth.gui.device.mode_btn",
+                                    ClientConfig.values().keystoreMode().configValue()),
                             b -> cycleKeystoreMode())
                     .bounds(left + 130, securityY, Math.max(96, right - (left + 130)), 18)
                     .build());
@@ -202,13 +212,14 @@ public class CobbleAuthClientScreen extends Screen {
             int applyW = 74;
             this.manualPathBox = new EditBox(
                     this.font, left, manualY, (right - left) - applyW - 6, 18,
-                    Component.literal("Manual keystore path"));
+                    Component.translatable("cobbleauth.gui.device.manual_path"));
             this.manualPathBox.setMaxLength(512);
-            this.manualPathBox.setHint(Component.literal("Custom directory or .key path"));
+            this.manualPathBox.setHint(Component.translatable("cobbleauth.gui.device.manual_path_hint"));
             this.manualPathBox.setValue(ClientConfig.values().manualKeystorePath());
             this.addRenderableWidget(this.manualPathBox);
 
-            this.addRenderableWidget(Button.builder(Component.literal("Apply Path"), b -> handleApplyManualPath())
+            this.addRenderableWidget(Button.builder(
+                            Component.translatable("cobbleauth.gui.device.apply_path"), b -> handleApplyManualPath())
                     .bounds(right - applyW, manualY, applyW, 18)
                     .build());
         }
@@ -222,22 +233,27 @@ public class CobbleAuthClientScreen extends Screen {
                 this.panelTop + 8,
                 this.panelWidth - saveW - 22,
                 18,
-                Component.literal("Server invite pin"));
+                Component.translatable("cobbleauth.gui.pins.input"));
         this.inviteBox.setMaxLength(512);
-        this.inviteBox.setHint(Component.literal("cobbleauth://pin?host=...&fp=... or host#cobbleauth=..."));
+        this.inviteBox.setHint(Component.translatable("cobbleauth.gui.pins.input_hint"));
         this.addRenderableWidget(this.inviteBox);
 
-        this.addRenderableWidget(Button.builder(Component.literal("Save Pin"), b -> handleSavePin())
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("cobbleauth.gui.pins.save"), b -> handleSavePin())
                 .bounds(this.panelRight - saveW - 8, this.panelTop + 8, saveW, 18)
                 .build());
     }
 
     private void initSettingsTab() {
         int topBtnY = this.panelTop + 7;
-        this.addRenderableWidget(Button.builder(Component.literal("Check Updates"), b -> handleManualUpdateCheck())
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("cobbleauth.gui.settings.check_updates"),
+                        b -> handleManualUpdateCheck())
                 .bounds(this.panelLeft + 8, topBtnY, 96, 16)
                 .build());
-        this.addRenderableWidget(Button.builder(Component.literal("Reset Defaults"), b -> handleResetDefaults())
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("cobbleauth.gui.settings.reset_defaults"),
+                        b -> handleResetDefaults())
                 .bounds(this.panelRight - 104, topBtnY, 96, 16)
                 .build());
     }
@@ -288,53 +304,62 @@ public class CobbleAuthClientScreen extends Screen {
         return this.panelBottom - 8;
     }
 
+    private static Component toggleLabel(boolean enabled) {
+        return Component.translatable(enabled ? "cobbleauth.gui.toggle.on" : "cobbleauth.gui.toggle.off");
+    }
+
     private List<SettingItem> buildSettingItems() {
         ClientConfig.Values cfg = ClientConfig.values();
         return List.of(
                 new SettingItem(
-                        "Keystore Mode",
-                        "Auto, OS Keyring, Passphrase, Game Folder (DoNotCopy), Manual",
-                        cfg.keystoreMode().displayName(),
+                        Component.translatable("cobbleauth.gui.setting.vault_scope"),
+                        Component.translatable("cobbleauth.gui.setting.vault_scope.desc"),
+                        Component.translatable("cobbleauth.gui.vault_scope." + cfg.vaultScope().configValue()),
                         0xFF7AD7F0),
                 new SettingItem(
-                        "Strict Server Pinning",
-                        "Require pre-pinned servers (disable first-join TOFU)",
-                        cfg.strictPinning() ? "ON" : "OFF",
+                        Component.translatable("cobbleauth.gui.setting.keystore_mode"),
+                        Component.translatable("cobbleauth.gui.setting.keystore_mode.desc"),
+                        Component.translatable("cobbleauth.gui.keystore_mode." + cfg.keystoreMode().configValue()),
+                        0xFF7AD7F0),
+                new SettingItem(
+                        Component.translatable("cobbleauth.gui.setting.strict_pinning"),
+                        Component.translatable("cobbleauth.gui.setting.strict_pinning.desc"),
+                        toggleLabel(cfg.strictPinning()),
                         cfg.strictPinning() ? 0xFF55FF55 : 0xFFFF7777),
                 new SettingItem(
-                        "Require Link Encryption",
-                        "Abort login if server lacks X25519 + AES-GCM encryption",
-                        cfg.requireTransportEncryption() ? "ON" : "OFF",
+                        Component.translatable("cobbleauth.gui.setting.require_encryption"),
+                        Component.translatable("cobbleauth.gui.setting.require_encryption.desc"),
+                        toggleLabel(cfg.requireTransportEncryption()),
                         cfg.requireTransportEncryption() ? 0xFF55FF55 : 0xFFFF7777),
                 new SettingItem(
-                        "Auto-Accept Invite Pins",
-                        "Pre-pin cobbleauth://pin?... links automatically on join",
-                        cfg.autoAcceptInvitePins() ? "ON" : "OFF",
+                        Component.translatable("cobbleauth.gui.setting.auto_invite_pins"),
+                        Component.translatable("cobbleauth.gui.setting.auto_invite_pins.desc"),
+                        toggleLabel(cfg.autoAcceptInvitePins()),
                         cfg.autoAcceptInvitePins() ? 0xFF55FF55 : 0xFFFF7777),
                 new SettingItem(
-                        "Lock Key on Disconnect",
-                        "Clear passphrase-unlocked private key on disconnect",
-                        cfg.lockKeystoreOnDisconnect() ? "ON" : "OFF",
+                        Component.translatable("cobbleauth.gui.setting.lock_disconnect"),
+                        Component.translatable("cobbleauth.gui.setting.lock_disconnect.desc"),
+                        toggleLabel(cfg.lockKeystoreOnDisconnect()),
                         cfg.lockKeystoreOnDisconnect() ? 0xFF55FF55 : 0xFFFF7777),
                 new SettingItem(
-                        "Send Client Version",
-                        "Include mod version in login proof (OFF sends 'hidden')",
-                        cfg.sendClientVersion() ? "ON" : "OFF",
+                        Component.translatable("cobbleauth.gui.setting.send_version"),
+                        Component.translatable("cobbleauth.gui.setting.send_version.desc"),
+                        toggleLabel(cfg.sendClientVersion()),
                         cfg.sendClientVersion() ? 0xFF55FF55 : 0xFFFF7777),
                 new SettingItem(
-                        "Multiplayer Button",
-                        "Show CobbleAuth button on the Multiplayer menu",
-                        cfg.showMultiplayerButton() ? "ON" : "OFF",
+                        Component.translatable("cobbleauth.gui.setting.multiplayer_button"),
+                        Component.translatable("cobbleauth.gui.setting.multiplayer_button.desc"),
+                        toggleLabel(cfg.showMultiplayerButton()),
                         cfg.showMultiplayerButton() ? 0xFF55FF55 : 0xFFFF7777),
                 new SettingItem(
-                        "Client Update Checker",
-                        "Check GitHub Releases asynchronously on launch",
-                        cfg.updateChecker() ? "ON" : "OFF",
+                        Component.translatable("cobbleauth.gui.setting.update_checker"),
+                        Component.translatable("cobbleauth.gui.setting.update_checker.desc"),
+                        toggleLabel(cfg.updateChecker()),
                         cfg.updateChecker() ? 0xFF55FF55 : 0xFFFF7777),
                 new SettingItem(
-                        "Show Update Badge",
-                        "Display available update notifications in this header",
-                        cfg.showUpdateBadge() ? "ON" : "OFF",
+                        Component.translatable("cobbleauth.gui.setting.show_update_badge"),
+                        Component.translatable("cobbleauth.gui.setting.show_update_badge.desc"),
+                        toggleLabel(cfg.showUpdateBadge()),
                         cfg.showUpdateBadge() ? 0xFF55FF55 : 0xFFFF7777));
     }
 
@@ -367,24 +392,24 @@ public class CobbleAuthClientScreen extends Screen {
         if (this.minecraft != null) {
             this.minecraft.keyboardHandler.setClipboard(fp);
         }
-        setStatus("Device ID copied to clipboard.", 0xFF55FF55);
+        setStatus(Component.translatable("cobbleauth.gui.status.copied_id"), 0xFF55FF55);
     }
 
     private void copyPublicKey() {
         String pub = ClientKeystore.publicKey();
         if (pub == null || pub.isEmpty()) {
-            setStatus("No public key loaded yet.", 0xFFFF5555);
+            setStatus(Component.translatable("cobbleauth.gui.status.no_pub"), 0xFFFF5555);
             return;
         }
         if (this.minecraft != null) {
             this.minecraft.keyboardHandler.setClipboard(pub);
         }
-        setStatus("Device public key copied to clipboard.", 0xFF55FF55);
+        setStatus(Component.translatable("cobbleauth.gui.status.copied_pub"), 0xFF55FF55);
     }
 
     private void handleLockNow() {
         if (ClientKeystore.lock()) {
-            setStatus("Keystore locked in memory.", 0xFFFFD166);
+            setStatus(Component.translatable("cobbleauth.gui.status.locked"), 0xFFFFD166);
             rebuildScreen();
         }
     }
@@ -393,8 +418,7 @@ public class CobbleAuthClientScreen extends Screen {
         String raw = this.inviteBox == null ? "" : this.inviteBox.getValue();
         Optional<InvitePin.ParsedInvite> parsed = InvitePin.parse(raw);
         if (parsed.isEmpty()) {
-            setStatus("Invalid invite. Use host#cobbleauth=<32hex> or cobbleauth://pin?host=...&fp=...",
-                    0xFFFF5555);
+            setStatus(Component.translatable("cobbleauth.gui.status.invalid_invite"), 0xFFFF5555);
             return;
         }
         InvitePin.ParsedInvite invite = parsed.get();
@@ -404,11 +428,12 @@ public class CobbleAuthClientScreen extends Screen {
                 if (this.inviteBox != null) {
                     this.inviteBox.setValue("");
                 }
-                setStatus("Pinned " + invite.normalizedPinKey() + ".", 0xFF55FF55);
+                setStatus(Component.translatable("cobbleauth.gui.status.pinned", invite.normalizedPinKey()),
+                        0xFF55FF55);
                 rebuildScreen();
             }
             case ALREADY_MATCHES -> setStatus(
-                    "Already pinned: " + invite.normalizedPinKey() + ".",
+                    Component.translatable("cobbleauth.gui.status.already_pinned", invite.normalizedPinKey()),
                     0xFF55FF55);
             case MISMATCH -> {
                 String expected = ClientKeystore.getPin(invite.normalizedPinKey());
@@ -431,13 +456,15 @@ public class CobbleAuthClientScreen extends Screen {
                     ScreenCompat.setScreen(this.minecraft, new CobbleAuthPassphraseManageScreen(this));
                     return;
                 }
-                setStatus("Saved and reloaded keystore (" + ClientKeystore.activeStorageLabel() + ").", 0xFF55FF55);
+                setStatus(Component.translatable(
+                                "cobbleauth.gui.status.saved_reloaded", ClientKeystore.activeStorageLabel()),
+                        0xFF55FF55);
             } else {
-                setStatus("Saved client preferences.", 0xFF55FF55);
+                setStatus(Component.translatable("cobbleauth.gui.status.saved_prefs"), 0xFF55FF55);
             }
             rebuildScreen();
         } catch (Exception e) {
-            setStatus("Failed: " + e.getMessage(), 0xFFFF5555);
+            setStatus(Component.translatable("cobbleauth.gui.error.failed", e.getMessage()), 0xFFFF5555);
         }
     }
 
@@ -445,34 +472,41 @@ public class CobbleAuthClientScreen extends Screen {
         try {
             ClientConfig.resetDefaults();
             ClientKeystore.reloadFromConfig();
-            setStatus("Reset client preferences to defaults.", 0xFFFFD166);
+            setStatus(Component.translatable("cobbleauth.gui.status.reset_defaults"), 0xFFFFD166);
             rebuildScreen();
         } catch (IOException e) {
-            setStatus("Failed to reset config: " + e.getMessage(), 0xFFFF5555);
+            setStatus(Component.translatable("cobbleauth.gui.status.reset_failed", e.getMessage()), 0xFFFF5555);
         }
     }
 
     private void handleManualUpdateCheck() {
-        setStatus("Checking for updates...", 0xFFAAAAAA);
+        setStatus(Component.translatable("cobbleauth.gui.status.checking_updates"), 0xFFAAAAAA);
         CobbleAuth.updateChecker().checkAsync().thenAccept(info -> {
             if (this.minecraft != null) {
                 this.minecraft.execute(() -> {
                     switch (info.state()) {
-                        case UP_TO_DATE -> setStatus("Up to date (" + info.currentVersion() + ").", 0xFF55FF55);
+                        case UP_TO_DATE -> setStatus(
+                                Component.translatable("cobbleauth.gui.status.up_to_date", info.currentVersion()),
+                                0xFF55FF55);
                         case UPDATE_AVAILABLE -> setStatus(
-                                "Update available: " + info.latestVersion()
-                                        + " (running " + info.currentVersion() + ")",
+                                Component.translatable(
+                                        "cobbleauth.gui.status.update_available",
+                                        info.latestVersion(),
+                                        info.currentVersion()),
                                 0xFFFFD166);
-                        case FAILED -> setStatus("Update check failed: " + info.detail(), 0xFFFF7777);
-                        default -> setStatus("Update check complete.", 0xFFAAAAAA);
+                        case FAILED -> setStatus(
+                                Component.translatable("cobbleauth.gui.status.update_failed", info.detail()),
+                                0xFFFF7777);
+                        default -> setStatus(
+                                Component.translatable("cobbleauth.gui.status.update_complete"), 0xFFAAAAAA);
                     }
                 });
             }
         });
     }
 
-    private void setStatus(String message, int color) {
-        this.statusText = Component.literal(message);
+    private void setStatus(Component message, int color) {
+        this.statusText = message;
         this.statusColor = color;
     }
 
@@ -531,12 +565,12 @@ public class CobbleAuthClientScreen extends Screen {
                 if (this.minecraft != null) {
                     this.minecraft.keyboardHandler.setClipboard(entry.getValue());
                 }
-                setStatus("Copied pin for " + entry.getKey() + ".", 0xFF55FF55);
+                setStatus(Component.translatable("cobbleauth.gui.pins.copied", entry.getKey()), 0xFF55FF55);
                 return true;
             }
             if (mouseX >= unpinX && mouseX <= unpinX + 42) {
                 ClientKeystore.removePin(entry.getKey());
-                setStatus("Unpinned " + entry.getKey() + ".", 0xFFFFD166);
+                setStatus(Component.translatable("cobbleauth.gui.pins.unpinned", entry.getKey()), 0xFFFFD166);
                 rebuildScreen();
                 return true;
             }
@@ -558,15 +592,16 @@ public class CobbleAuthClientScreen extends Screen {
         }
         ClientConfig.Values cfg = ClientConfig.values();
         switch (index) {
-            case 0 -> updateConfig(cfg.withKeystoreMode(cfg.keystoreMode().next()), true);
-            case 1 -> updateConfig(cfg.withStrictPinning(!cfg.strictPinning()), false);
-            case 2 -> updateConfig(cfg.withRequireTransportEncryption(!cfg.requireTransportEncryption()), false);
-            case 3 -> updateConfig(cfg.withAutoAcceptInvitePins(!cfg.autoAcceptInvitePins()), false);
-            case 4 -> updateConfig(cfg.withLockKeystoreOnDisconnect(!cfg.lockKeystoreOnDisconnect()), false);
-            case 5 -> updateConfig(cfg.withSendClientVersion(!cfg.sendClientVersion()), false);
-            case 6 -> updateConfig(cfg.withShowMultiplayerButton(!cfg.showMultiplayerButton()), false);
-            case 7 -> updateConfig(cfg.withUpdateChecker(!cfg.updateChecker()), false);
-            case 8 -> updateConfig(cfg.withShowUpdateBadge(!cfg.showUpdateBadge()), false);
+            case 0 -> updateConfig(cfg.withVaultScope(cfg.vaultScope().next()), true);
+            case 1 -> updateConfig(cfg.withKeystoreMode(cfg.keystoreMode().next()), true);
+            case 2 -> updateConfig(cfg.withStrictPinning(!cfg.strictPinning()), false);
+            case 3 -> updateConfig(cfg.withRequireTransportEncryption(!cfg.requireTransportEncryption()), false);
+            case 4 -> updateConfig(cfg.withAutoAcceptInvitePins(!cfg.autoAcceptInvitePins()), false);
+            case 5 -> updateConfig(cfg.withLockKeystoreOnDisconnect(!cfg.lockKeystoreOnDisconnect()), false);
+            case 6 -> updateConfig(cfg.withSendClientVersion(!cfg.sendClientVersion()), false);
+            case 7 -> updateConfig(cfg.withShowMultiplayerButton(!cfg.showMultiplayerButton()), false);
+            case 8 -> updateConfig(cfg.withUpdateChecker(!cfg.updateChecker()), false);
+            case 9 -> updateConfig(cfg.withShowUpdateBadge(!cfg.showUpdateBadge()), false);
             default -> {
                 return false;
             }
@@ -589,8 +624,10 @@ public class CobbleAuthClientScreen extends Screen {
         if (ClientConfig.values().showUpdateBadge()
                 && updateInfo.state() == UpdateChecker.State.UPDATE_AVAILABLE) {
             graphics.centeredText(this.font,
-                    Component.literal("Update available: " + updateInfo.latestVersion()
-                            + " (running " + updateInfo.currentVersion() + ")"),
+                    Component.translatable(
+                            "cobbleauth.gui.status.update_available",
+                            updateInfo.latestVersion(),
+                            updateInfo.currentVersion()),
                     centerX, this.headerTop + 12, 0xFFFFD166);
         } else {
             graphics.centeredText(this.font,
@@ -629,16 +666,21 @@ public class CobbleAuthClientScreen extends Screen {
     private void renderDeviceTab(GuiGraphicsExtractor graphics) {
         int textX = this.panelLeft + 10;
         String statusLabel = ClientKeystore.isLocked()
-                ? "Locked (unlock required to sign in)"
-                : "Ready  |  Storage: " + ClientKeystore.activeStorageLabel();
+                ? Component.translatable("cobbleauth.gui.device.status_locked").getString()
+                : Component.translatable("cobbleauth.gui.device.status_ready", ClientKeystore.activeStorageLabel())
+                        .getString();
         int stateColor = ClientKeystore.isLocked() ? 0xFFFFD166 : 0xFF55FF55;
         int maxTopWidth = this.panelWidth - 20;
-        graphics.text(this.font, trimToWidth("Status: " + statusLabel, maxTopWidth), textX, this.panelTop + 10, stateColor);
+        graphics.text(this.font, trimToWidth(statusLabel, maxTopWidth), textX, this.panelTop + 10, stateColor);
 
         OsKeyring.Detection det = ClientKeystore.osKeyringDetection();
         String keyringLine = det.available()
-                ? "OS Keyring: " + det.kind().displayName() + " (" + det.detail() + ")"
-                : "OS Keyring: Not available (" + det.detail() + ")";
+                ? Component.translatable(
+                                "cobbleauth.gui.device.keyring_detected",
+                                det.kind().displayName(),
+                                det.detail())
+                        .getString()
+                : Component.translatable("cobbleauth.gui.device.keyring_unavailable", det.detail()).getString();
         int keyringMaxWidth = (this.panelRight - 68) - textX;
         graphics.text(this.font, trimToWidth(keyringLine, keyringMaxWidth),
                 textX, this.panelTop + 29, det.available() ? 0xFFAAAAAA : 0xFFFFAA55);
@@ -654,7 +696,7 @@ public class CobbleAuthClientScreen extends Screen {
 
         if (this.pinEntries.isEmpty()) {
             graphics.centeredText(this.font,
-                    Component.literal("No pinned servers yet. Join a server or paste an invite above."),
+                    Component.translatable("cobbleauth.gui.pins.empty"),
                     (this.panelLeft + this.panelRight) / 2, (listTop + listBottom) / 2 - 4, 0xFF999999);
             return;
         }
@@ -682,11 +724,11 @@ public class CobbleAuthClientScreen extends Screen {
 
             graphics.fill(copyX, btnY, copyX + 40, btnY + 16, copyHover ? 0xFF4F5D75 : 0xFF333B4A);
             graphics.outline(copyX, btnY, 40, 16, 0xFF6B778D);
-            graphics.centeredText(this.font, "Copy", copyX + 20, btnY + 4, 0xFFFFFFFF);
+            graphics.centeredText(this.font, Component.translatable("cobbleauth.gui.pins.copy"), copyX + 20, btnY + 4, 0xFFFFFFFF);
 
             graphics.fill(unpinX, btnY, unpinX + 42, btnY + 16, unpinHover ? 0xFF8B2E2E : 0xFF5A2323);
             graphics.outline(unpinX, btnY, 42, 16, 0xFFB04A4A);
-            graphics.centeredText(this.font, "Unpin", unpinX + 21, btnY + 4, 0xFFFFDDDD);
+            graphics.centeredText(this.font, Component.translatable("cobbleauth.gui.pins.unpin"), unpinX + 21, btnY + 4, 0xFFFFDDDD);
         }
         graphics.disableScissor();
 
@@ -713,16 +755,17 @@ public class CobbleAuthClientScreen extends Screen {
             graphics.fill(listLeft, rowY, listRight, rowY + SETTING_ROW_HEIGHT - 2,
                     rowHover ? 0x33FFFFFF : 0x1EFFFFFF);
 
-            int pillWidth = Math.max(44, this.font.width(item.valueText()) + 12);
+            String pillLabel = item.valueText().getString();
+            int pillWidth = Math.max(44, this.font.width(pillLabel) + 12);
             int pillX = listRight - pillWidth - 4;
             int pillY = rowY + 4;
             graphics.fill(pillX, pillY, pillX + pillWidth, pillY + 16, 0xFF282E3A);
             graphics.outline(pillX, pillY, pillWidth, 16, 0xFF5C667A);
-            graphics.centeredText(this.font, item.valueText(), pillX + pillWidth / 2, pillY + 4, item.valueColor());
+            graphics.centeredText(this.font, pillLabel, pillX + pillWidth / 2, pillY + 4, item.valueColor());
 
             int maxTextWidth = (pillX - 6) - (listLeft + 5);
-            graphics.text(this.font, trimToWidth(item.title(), maxTextWidth), listLeft + 5, rowY + 3, 0xFFFFFFFF);
-            graphics.text(this.font, trimToWidth(item.subtitle(), maxTextWidth), listLeft + 5, rowY + 13, 0xFF999999);
+            graphics.text(this.font, trimToWidth(item.title().getString(), maxTextWidth), listLeft + 5, rowY + 3, 0xFFFFFFFF);
+            graphics.text(this.font, trimToWidth(item.subtitle().getString(), maxTextWidth), listLeft + 5, rowY + 13, 0xFF999999);
         }
         graphics.disableScissor();
 

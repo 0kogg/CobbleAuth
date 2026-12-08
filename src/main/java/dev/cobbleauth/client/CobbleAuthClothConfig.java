@@ -30,6 +30,7 @@ public final class CobbleAuthClothConfig {
         ClientConfig.Values current = ClientConfig.values();
         ClientConfig.Values defaults = ClientConfig.Values.defaults();
 
+        final ClientConfig.VaultScope[] vaultScope = {current.vaultScope()};
         final ClientConfig.KeystoreMode[] keystoreMode = {current.keystoreMode()};
         final String[] manualKeystorePath = {current.manualKeystorePath()};
         final boolean[] editPassphraseOnSave = {false};
@@ -50,136 +51,145 @@ public final class CobbleAuthClothConfig {
 
         ConfigBuilder builder = ConfigBuilder.create()
                 .setParentScreen(parent)
-                .setTitle(Component.literal("CobbleAuth v" + CobbleAuth.VERSION));
+                .setTitle(Component.translatable("cobbleauth.gui.config.title", CobbleAuth.VERSION));
 
         ConfigEntryBuilder entries = builder.entryBuilder();
 
-        ConfigCategory generalCat = builder.getOrCreateCategory(Component.literal("General"));
+        ConfigCategory generalCat = builder.getOrCreateCategory(
+                Component.translatable("cobbleauth.gui.config.category.general"));
         OsKeyring.Detection detected = ClientKeystore.refreshKeyringDetection();
-        String keyState = ClientKeystore.isLocked() ? "Locked" : "Ready";
-        String keyringLabel = detected.available() ? detected.kind().displayName() : "Not detected";
+        Component keyState = Component.translatable(
+                ClientKeystore.isLocked() ? "cobbleauth.gui.state.locked" : "cobbleauth.gui.state.ready");
+        Component keyringLabel = detected.available()
+                ? Component.literal(detected.kind().displayName())
+                : Component.translatable("cobbleauth.gui.keyring.none");
         generalCat.addEntry(entries.startTextDescription(
-                        Component.literal("Status: " + keyState
-                                + "  |  Backend: " + ClientKeystore.activeStorageLabel()
-                                + "  |  OS Keyring: " + keyringLabel))
+                        Component.translatable("cobbleauth.gui.config.status_summary",
+                                keyState, ClientKeystore.activeStorageLabel(), keyringLabel))
                 .build());
 
         generalCat.addEntry(entries.startEnumSelector(
-                        Component.literal("Keystore Mode"),
+                        Component.translatable("cobbleauth.gui.setting.vault_scope"),
+                        ClientConfig.VaultScope.class,
+                        vaultScope[0])
+                .setDefaultValue(defaults.vaultScope())
+                .setEnumNameProvider(scope -> Component.translatable(
+                        "cobbleauth.gui.vault_scope." + ((ClientConfig.VaultScope) scope).configValue()))
+                .setTooltip(
+                        Component.translatable("cobbleauth.gui.setting.vault_scope.tip_shared"),
+                        Component.translatable("cobbleauth.gui.setting.vault_scope.tip_instance"))
+                .setSaveConsumer(v -> vaultScope[0] = v)
+                .build());
+
+        generalCat.addEntry(entries.startEnumSelector(
+                        Component.translatable("cobbleauth.gui.setting.keystore_mode"),
                         ClientConfig.KeystoreMode.class,
                         keystoreMode[0])
                 .setDefaultValue(defaults.keystoreMode())
-                .setEnumNameProvider(mode -> Component.literal(((ClientConfig.KeystoreMode) mode).displayName()))
+                .setEnumNameProvider(mode -> Component.translatable(
+                        "cobbleauth.gui.keystore_mode." + ((ClientConfig.KeystoreMode) mode).configValue()))
                 .setTooltip(
-                        Component.literal("Auto: uses OS keyring when available (falls back to local file)"),
-                        Component.literal("OS Keyring: GNOME Keyring / KWallet / macOS Keychain / Windows DPAPI"),
-                        Component.literal("Passphrase: password-protected client.key"),
-                        Component.literal("Game Folder: stores key in cobbleauth-DoNotCopyThisFolder"),
-                        Component.literal("Manual Path: uses custom path below"))
+                        Component.translatable("cobbleauth.gui.keystore_mode.tip.auto"),
+                        Component.translatable("cobbleauth.gui.keystore_mode.tip.os_keyring"),
+                        Component.translatable("cobbleauth.gui.keystore_mode.tip.passphrase"),
+                        Component.translatable("cobbleauth.gui.keystore_mode.tip.game_folder"),
+                        Component.translatable("cobbleauth.gui.keystore_mode.tip.manual"))
                 .setSaveConsumer(v -> keystoreMode[0] = v)
                 .build());
 
         generalCat.addEntry(entries.startBooleanToggle(
-                        Component.literal("Set / Randomize Passphrase"),
+                        Component.translatable("cobbleauth.gui.setting.edit_passphrase"),
                         editPassphraseOnSave[0])
                 .setDefaultValue(false)
-                .setTooltip(Component.literal(
-                        "Turn ON and Save to open the masked passphrase + Randomize setup screen (also opens automatically when switching to Passphrase mode)."))
+                .setTooltip(Component.translatable("cobbleauth.gui.setting.edit_passphrase.tip"))
                 .setSaveConsumer(v -> editPassphraseOnSave[0] = v)
                 .build());
 
         generalCat.addEntry(entries.startStrField(
-                        Component.literal("Manual Keystore Path"),
+                        Component.translatable("cobbleauth.gui.setting.manual_path"),
                         manualKeystorePath[0])
                 .setDefaultValue(defaults.manualKeystorePath())
-                .setTooltip(Component.literal(
-                        "Custom directory or .key file path used when Keystore Mode is Manual Path."))
+                .setTooltip(Component.translatable("cobbleauth.gui.setting.manual_path.tip"))
                 .setSaveConsumer(v -> manualKeystorePath[0] = v == null ? "" : v.trim())
                 .build());
 
         generalCat.addEntry(entries.startBooleanToggle(
-                        Component.literal("Lock Key on Disconnect"),
+                        Component.translatable("cobbleauth.gui.setting.lock_disconnect"),
                         lockOnDisconnect[0])
                 .setDefaultValue(defaults.lockKeystoreOnDisconnect())
-                .setTooltip(Component.literal(
-                        "Clear an encrypted private key from memory whenever you disconnect from a server."))
+                .setTooltip(Component.translatable("cobbleauth.gui.setting.lock_disconnect.tip"))
                 .setSaveConsumer(v -> lockOnDisconnect[0] = v)
                 .build());
 
         generalCat.addEntry(entries.startBooleanToggle(
-                        Component.literal("Multiplayer Screen Button"),
+                        Component.translatable("cobbleauth.gui.setting.multiplayer_button"),
                         showMultiplayerButton[0])
                 .setDefaultValue(defaults.showMultiplayerButton())
-                .setTooltip(Component.literal(
-                        "Show the CobbleAuth button on the Multiplayer server list screen."))
+                .setTooltip(Component.translatable("cobbleauth.gui.setting.multiplayer_button.tip"))
                 .setSaveConsumer(v -> showMultiplayerButton[0] = v)
                 .build());
 
         generalCat.addEntry(entries.startBooleanToggle(
-                        Component.literal("Client Update Checker"),
+                        Component.translatable("cobbleauth.gui.setting.update_checker"),
                         updateChecker[0])
                 .setDefaultValue(defaults.updateChecker())
-                .setTooltip(Component.literal(
-                        "Check GitHub Releases asynchronously on client startup for newer versions."))
+                .setTooltip(Component.translatable("cobbleauth.gui.setting.update_checker.tip"))
                 .setSaveConsumer(v -> updateChecker[0] = v)
                 .build());
 
         generalCat.addEntry(entries.startBooleanToggle(
-                        Component.literal("Show Update Badge"),
+                        Component.translatable("cobbleauth.gui.setting.show_update_badge"),
                         showUpdateBadge[0])
                 .setDefaultValue(defaults.showUpdateBadge())
-                .setTooltip(Component.literal(
-                        "Show update banner in the fallback CobbleAuth screen when a newer version exists."))
+                .setTooltip(Component.translatable("cobbleauth.gui.setting.show_update_badge.tip"))
                 .setSaveConsumer(v -> showUpdateBadge[0] = v)
                 .build());
 
-        ConfigCategory securityCat = builder.getOrCreateCategory(Component.literal("Security"));
+        ConfigCategory securityCat = builder.getOrCreateCategory(
+                Component.translatable("cobbleauth.gui.config.category.security"));
         securityCat.addEntry(entries.startBooleanToggle(
-                        Component.literal("Strict Server Pinning (No TOFU)"),
+                        Component.translatable("cobbleauth.gui.setting.strict_pinning"),
                         strictPinning[0])
                 .setDefaultValue(defaults.strictPinning())
-                .setTooltip(Component.literal(
-                        "Require servers to be pre-pinned before signing login instead of trusting on first join."))
+                .setTooltip(Component.translatable("cobbleauth.gui.setting.strict_pinning.tip"))
                 .setSaveConsumer(v -> strictPinning[0] = v)
                 .build());
 
         securityCat.addEntry(entries.startBooleanToggle(
-                        Component.literal("Require Link Encryption"),
+                        Component.translatable("cobbleauth.gui.setting.require_encryption"),
                         requireTransportEncryption[0])
                 .setDefaultValue(defaults.requireTransportEncryption())
-                .setTooltip(Component.literal(
-                        "Abort login if a server does not offer X25519 + AES-GCM link encryption."))
+                .setTooltip(Component.translatable("cobbleauth.gui.setting.require_encryption.tip"))
                 .setSaveConsumer(v -> requireTransportEncryption[0] = v)
                 .build());
 
         securityCat.addEntry(entries.startBooleanToggle(
-                        Component.literal("Auto-Accept Invite Pins"),
+                        Component.translatable("cobbleauth.gui.setting.auto_invite_pins"),
                         autoAcceptInvitePins[0])
                 .setDefaultValue(defaults.autoAcceptInvitePins())
-                .setTooltip(Component.literal(
-                        "Automatically pre-pin cobbleauth://pin?... and #cobbleauth=... links when joining."))
+                .setTooltip(Component.translatable("cobbleauth.gui.setting.auto_invite_pins.tip"))
                 .setSaveConsumer(v -> autoAcceptInvitePins[0] = v)
                 .build());
 
         securityCat.addEntry(entries.startBooleanToggle(
-                        Component.literal("Send Client Version in Proof"),
+                        Component.translatable("cobbleauth.gui.setting.send_version"),
                         sendClientVersion[0])
                 .setDefaultValue(defaults.sendClientVersion())
-                .setTooltip(Component.literal(
-                        "Include the CobbleAuth version string in login proof packets (OFF sends 'hidden')."))
+                .setTooltip(Component.translatable("cobbleauth.gui.setting.send_version.tip"))
                 .setSaveConsumer(v -> sendClientVersion[0] = v)
                 .build());
 
-        ConfigCategory pinsCat = builder.getOrCreateCategory(Component.literal("Pinned Servers"));
+        ConfigCategory pinsCat = builder.getOrCreateCategory(
+                Component.translatable("cobbleauth.gui.config.category.pins"));
         pinsCat.addEntry(entries.startTextDescription(
-                        Component.literal(
-                                "Formats: host[:port]=<32hex>, host#cobbleauth=<32hex>, or cobbleauth://pin?host=...&fp=..."))
+                        Component.translatable("cobbleauth.gui.config.pins.formats"))
                 .build());
-        pinsCat.addEntry(entries.startStrList(Component.literal("Saved Server Pins"), editedPins)
+        pinsCat.addEntry(entries.startStrList(
+                        Component.translatable("cobbleauth.gui.config.pins.list"), editedPins)
                 .setDefaultValue(List.of())
                 .setCellErrorSupplier(raw -> (raw == null || raw.isBlank() || parsePinEntry(raw).isPresent())
                         ? Optional.empty()
-                        : Optional.of(Component.literal("Invalid pin format")))
+                        : Optional.of(Component.translatable("cobbleauth.gui.config.pins.invalid")))
                 .setSaveConsumer(list -> {
                     editedPins.clear();
                     editedPins.addAll(list);
@@ -189,6 +199,7 @@ public final class CobbleAuthClothConfig {
         builder.setSavingRunnable(() -> {
             ClientConfig.Values previous = ClientConfig.values();
             ClientConfig.Values next = new ClientConfig.Values(
+                    vaultScope[0],
                     keystoreMode[0],
                     manualKeystorePath[0],
                     strictPinning[0],
@@ -201,7 +212,8 @@ public final class CobbleAuthClothConfig {
                     showUpdateBadge[0]);
             try {
                 ClientConfig.save(next);
-                if (previous.keystoreMode() != next.keystoreMode()
+                if (previous.vaultScope() != next.vaultScope()
+                        || previous.keystoreMode() != next.keystoreMode()
                         || !previous.manualKeystorePath().equals(next.manualKeystorePath())) {
                     ClientKeystore.reloadFromConfig();
                 }

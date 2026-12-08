@@ -18,7 +18,7 @@ public final class CobbleAuthPassphraseScreen extends Screen {
     private Component errorText = Component.empty();
 
     public CobbleAuthPassphraseScreen(Screen parent, Runnable onUnlocked) {
-        super(Component.literal("Unlock CobbleAuth Keystore"));
+        super(Component.translatable("cobbleauth.gui.unlock.title"));
         this.parent = parent;
         this.onUnlocked = onUnlocked;
     }
@@ -29,19 +29,24 @@ public final class CobbleAuthPassphraseScreen extends Screen {
         int centerY = this.height / 2;
 
         this.passphraseBox = new EditBox(
-                this.font, centerX - 110, centerY - 12, 220, 20, Component.literal("Passphrase"));
+                this.font, centerX - 110, centerY - 12, 220, 20,
+                Component.translatable("cobbleauth.gui.unlock.input"));
         this.passphraseBox.setMaxLength(256);
-        this.passphraseBox.setHint(Component.literal("Keystore passphrase"));
+        this.passphraseBox.setHint(Component.translatable("cobbleauth.gui.unlock.hint"));
         this.passphraseBox.addFormatter((text, offset) ->
                 FormattedCharSequence.forward("*".repeat(text.length()), Style.EMPTY));
         this.addRenderableWidget(this.passphraseBox);
         this.setInitialFocus(this.passphraseBox);
 
-        this.addRenderableWidget(Button.builder(Component.literal("Unlock & Continue"), button -> tryUnlock())
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("cobbleauth.gui.unlock.submit"),
+                        button -> tryUnlock())
                 .bounds(centerX - 110, centerY + 18, 130, 20)
                 .build());
 
-        this.addRenderableWidget(Button.builder(Component.literal("Cancel"), button -> onClose())
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("cobbleauth.gui.cancel"),
+                        button -> onClose())
                 .bounds(centerX + 26, centerY + 18, 84, 20)
                 .build());
     }
@@ -57,7 +62,7 @@ public final class CobbleAuthPassphraseScreen extends Screen {
                 onClose();
             }
         } catch (GeneralSecurityException e) {
-            this.errorText = Component.literal("Incorrect passphrase. Try again.");
+            this.errorText = Component.translatable("cobbleauth.gui.unlock.incorrect");
         }
     }
 
@@ -73,7 +78,7 @@ public final class CobbleAuthPassphraseScreen extends Screen {
         int centerY = this.height / 2;
         graphics.centeredText(this.font, this.title, centerX, centerY - 48, 0xFFFFFFFF);
         graphics.centeredText(this.font,
-                Component.literal("Your device private key is encrypted. Enter passphrase to sign in."),
+                Component.translatable("cobbleauth.gui.unlock.subtitle"),
                 centerX, centerY - 32, 0xFFAAAAAA);
         if (!this.errorText.getString().isEmpty()) {
             graphics.centeredText(this.font, this.errorText, centerX, centerY + 48, 0xFFFF5555);

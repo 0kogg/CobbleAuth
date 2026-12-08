@@ -29,6 +29,7 @@ public final class FabricServerEntry implements DedicatedServerModInitializer {
     @Override
     public void onInitializeServer() {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            CobbleAuthCommands.installServerHooks(server);
             CobbleAuth.setAutoEnrollGate(name -> {
                 if (!CobbleAuth.whitelistGateEnabled()) {
                     return true;

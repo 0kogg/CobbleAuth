@@ -129,3 +129,25 @@ architecture specification, [docs/PROTOCOL.md](docs/PROTOCOL.md) for the wire pr
 - [x] **Signed proxy forwarding envelope (`cobbleauth-proxy-v1`):** Implemented `ProxyForwarding` (`signEnvelope`, `encodeEnvelope`, `decodeEnvelope`, `verifyEnvelope`) with `proxy_forwarding=off|verify`, `proxy_public_key`, and `proxy_max_skew_seconds` in core (`docs/PROTOCOL.md`).
 - [x] **Hardware / PKCS#11 keystore provider hook:** Implemented `HardwareKeySupport` (`SunPKCS11` detection, provider configuration, and token key loader).
 - [ ] **External standalone proxy companion jars (optional future companion repo):** Standalone Velocity / BungeeCord proxy plugins that emit `cobbleauth-proxy-v1` envelopes live outside this Fabric/NeoForge Stonecutter mod repository.
+
+---
+
+## Planned & Ongoing Roadmap (`1.1.0` & Future `v2`)
+
+### Phase 10 — Protocol Versioning, Non-Breaking Negotiation & Mismatch UX (`1.1.0` Groundwork)
+
+- [x] **Frozen header-first outer envelope (`HandshakeWire`):** Prefix every `Challenge`, `Proof`, and `AuthResult` packet with `ProtocolHeader` (`[magic=0x43415631, minProtocol, maxProtocol, modVersion, downloadUrl, capabilities]`) *before* crypto or payload decoding so breaking changes in future major versions never trigger `DecoderException`, `requires_mod`, or false MITM errors on older clients. Channel IDs (`cobbleauth:challenge`, `cobbleauth:result`) remain permanent.
+- [x] **Privacy-preserving protocol floor & download knobs:** Always send integer protocol bounds independently of `send_client_version=false` (`"hidden"`), plus `min_protocol` (default `1`) and configurable `download_url` (default GitHub Releases) in `CobbleAuthConfig` / `cobbleauth.properties`.
+- [x] **Friendly Version Mismatch UX (`CobbleAuthVersionMismatchScreen` + `upgrade_required`):** Pre-crypto client checks & disconnect-safe `ClientHandshakePacketListenerImplMixin` hook open an interactive mismatch screen comparing local vs server versions (plus one-click `[Enable & Reconnect]` when `send_client_version=false`, `[Open Download Page]`, `[Copy Link]`, and `[Back]`), backed by localized `upgrade_required` / `client_outdated` disconnect reasons across all 6 bundled languages and `crowdin.yml` community translation config.
+- [x] **Codebase cleanup & adapter parity:** Shared `LoginProfileHelper` + `ServerHandshakeLogic.remoteIp`/`normalizeName` across Fabric & NeoForge, reused per-handler `Cipher` instances in `NettyTransportCipher`, and removed unwired `ExperimentalEncryptedChat` bloat (`experimental_e2e_chat` ignored safely on config upgrade).
+
+### Phase 11 — CAKE ("CobbleAuth Key Exchange"), Shared Vault & Full GUI Localization (`1.1.0`)
+
+- [x] **Shared Per-PC Identity Vault (`ClientConfig` + `ClientKeystore`):** Added `vault_scope=shared|instance` (default `shared`), resolving OS-standard user data folders (`%APPDATA%\CobbleAuth`, `~/Library/Application Support/CobbleAuth`, `$XDG_DATA_HOME/cobbleauth` / `~/.local/share/cobbleauth`) with writability fallback, per-vault OS keyring scoping, and safe non-destructive migration from legacy instance configs.
+- [x] **CAKE Signed Whitelist Invites (`InviteTokens` + `/cawhitelist invite`):** Ed25519-signed invite links embedded inside `#cobbleauth=<fp>&invite=<token>` / `cobbleauth://pin?...&invite=<token>`, transported over port `25565` in `HandshakeWire.Proof` (`CAP_INVITE_TOKEN`), redeemed post-signature, and synced with `whitelist.json`.
+- [x] **CAKE Live New-PC Linking (`DeviceLinkCodes` + `CobbleAuthDeviceLinkScreen`):** 5-minute 6-character pairing codes (`/cobbleauth mydevices link`, `/cobbleauth devices <player> link`), online session `[Allow Next Device Once]` prompt (`/cobbleauth mydevices allow-once`), and an interactive disconnect screen supporting pairing & recovery codes (`CAP_LINK_CODE`).
+- [x] **CAKE Multiplayer HTTPS Padlock (`StatusBeacon` + `status_beacon=true`):** Signed Ed25519 status JSON in `ClientboundStatusResponsePacket` verified against saved server pins with temporary crisp pixel-art padlocks and localized tooltips on server list entries (custom designer icons pluggable).
+- [x] **100% Crowdin GUI Localization:** Migrated all client GUI screens to `Component.translatable("cobbleauth.gui...")` with full key and placeholder parity across all 6 bundled locales (`en_us`, `es_es`, `pt_br`, `vi_vn`, `id_id`, `ru_ru`).
+
+- [ ] **Future `v2` non-breaking multi-codec & storage migration:** When `v2` protocol features are added, negotiate `Math.min(serverMax, clientMax)`, gate optional features behind `capabilities` flags, keep Packet #1 (`Challenge`) `v1`-compatible with side-by-side `case 1` / `case 2` dispatch, and snapshot `.v1.bak` backups before bumping `storage.version`.
+- [ ] **Future ideas (unscheduled):** Minecraft `1.21.x` backport if community demand warrants maintaining an additional Stonecutter branch.

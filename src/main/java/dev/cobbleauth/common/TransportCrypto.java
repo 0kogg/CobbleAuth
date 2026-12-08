@@ -90,22 +90,38 @@ public final class TransportCrypto {
         }
     }
 
+    /** Creates a reusable {@code AES/GCM/NoPadding} {@link Cipher} instance for single-threaded Netty handlers. */
+    public static Cipher newAesGcmCipher() throws GeneralSecurityException {
+        return Cipher.getInstance("AES/GCM/NoPadding");
+    }
+
     public static byte[] sealFrame(SecretKey key, byte[] ivPrefix, long sequence, byte[] plaintext)
             throws GeneralSecurityException {
-        byte[] iv = buildNonce(ivPrefix, sequence);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(GCM_TAG_BITS, iv));
-        cipher.updateAAD(longToBytes(sequence));
-        return cipher.doFinal(plaintext);
+        return sealFrame(newAesGcmCipher(), key, ivPrefix, sequence, plaintext);
+    }
+
+    public static byte[] sealFrame(Cipher cipher, SecretKey key, byte[] ivPrefix, long sequence, byte[] plaintext)
+            throws GeneralSecurityException {
+        return processFrame(cipher, Cipher.ENCRYPT_MODE, key, ivPrefix, sequence, plaintext);
     }
 
     public static byte[] openFrame(SecretKey key, byte[] ivPrefix, long sequence, byte[] ciphertext)
             throws GeneralSecurityException {
+        return openFrame(newAesGcmCipher(), key, ivPrefix, sequence, ciphertext);
+    }
+
+    public static byte[] openFrame(Cipher cipher, SecretKey key, byte[] ivPrefix, long sequence, byte[] ciphertext)
+            throws GeneralSecurityException {
+        return processFrame(cipher, Cipher.DECRYPT_MODE, key, ivPrefix, sequence, ciphertext);
+    }
+
+    private static byte[] processFrame(
+            Cipher cipher, int opMode, SecretKey key, byte[] ivPrefix, long sequence, byte[] input)
+            throws GeneralSecurityException {
         byte[] iv = buildNonce(ivPrefix, sequence);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(GCM_TAG_BITS, iv));
+        cipher.init(opMode, key, new GCMParameterSpec(GCM_TAG_BITS, iv));
         cipher.updateAAD(longToBytes(sequence));
-        return cipher.doFinal(ciphertext);
+        return cipher.doFinal(input);
     }
 
     static byte[] hkdfExtract(byte[] salt, byte[] ikm) throws GeneralSecurityException {

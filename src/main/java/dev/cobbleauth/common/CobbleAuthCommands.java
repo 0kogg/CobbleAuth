@@ -107,7 +107,11 @@ public final class CobbleAuthCommands {
                                                         IntegerArgumentType.getInteger(ctx, "index"),
                                                         true)))))
                                 .then(literal("recovery")
-                                        .executes(ctx -> myDevicesRecovery(ctx.getSource()))))
+                                        .executes(ctx -> myDevicesRecovery(ctx.getSource())))
+                                .then(literal("link")
+                                        .executes(ctx -> myDevicesLink(ctx.getSource())))
+                                .then(literal("allow-once")
+                                        .executes(ctx -> myDevicesAllowOnce(ctx.getSource()))))
                         .then(literal("recover")
                                 .requires(hasPermission(LEVEL_OWNERS))
                                 .then(argument("name", StringArgumentType.word())
@@ -316,6 +320,10 @@ public final class CobbleAuthCommands {
                                                 .executes(ctx -> allowEnroll(
                                                         ctx.getSource(),
                                                         StringArgumentType.getString(ctx, "name"))))
+                                        .then(literal("link")
+                                                .executes(ctx -> devicesLink(
+                                                        ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "name"))))
                                         .then(literal("label")
                                                 .then(argument("index", IntegerArgumentType.integer(1))
                                                         .then(argument("label", StringArgumentType.greedyString())
@@ -418,7 +426,52 @@ public final class CobbleAuthCommands {
                                 .suggests(WHITELIST_SUGGESTIONS)
                                 .executes(ctx -> whitelistRemove(
                                         ctx.getSource(),
-                                        StringArgumentType.getString(ctx, "player")))));
+                                        StringArgumentType.getString(ctx, "player")))))
+                .then(literal("invite")
+                        .executes(ctx -> whitelistInvite(ctx.getSource(), 1, 24))
+                        .then(literal("list").executes(ctx -> whitelistInviteList(ctx.getSource())))
+                        .then(literal("revoke")
+                                .then(argument("id", StringArgumentType.word())
+                                        .executes(ctx -> whitelistInviteRevoke(
+                                                ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "id")))))
+                        .then(argument("uses", IntegerArgumentType.integer(1, 1000))
+                                .executes(ctx -> whitelistInvite(
+                                        ctx.getSource(),
+                                        IntegerArgumentType.getInteger(ctx, "uses"),
+                                        24))
+                                .then(argument("hours", IntegerArgumentType.integer(1, 8760))
+                                        .executes(ctx -> whitelistInvite(
+                                                ctx.getSource(),
+                                                IntegerArgumentType.getInteger(ctx, "uses"),
+                                                IntegerArgumentType.getInteger(ctx, "hours"))))));
+    }
+
+    /** Registers server-side interactive hooks (such as online new-device alerts on unknown_key). */
+    public static void installServerHooks(MinecraftServer server) {
+        CobbleAuth.setUnknownKeyNotifier((playerName, ip) -> {
+            if (server == null || playerName == null || playerName.isBlank()) {
+                return;
+            }
+            server.execute(() -> {
+                ServerPlayer online = server.getPlayerList().getPlayerByName(playerName);
+                if (online == null) {
+                    return;
+                }
+                Component prompt = Messages.chat(
+                                Component.literal("Another device tried to log in as you from ")
+                                        .withStyle(ChatFormatting.YELLOW)
+                                        .append(Component.literal(ip == null ? "unknown" : ip)
+                                                .withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD)))
+                        .append("\n  ")
+                        .append(runAction("[Allow Next Device Once]", "/cobbleauth mydevices allow-once",
+                                "Allow your new PC to enroll automatically on next connect", ChatFormatting.GREEN))
+                        .append(" ")
+                        .append(runAction("[Get 6-Digit Link Code]", "/cobbleauth mydevices link",
+                                "Generate a 5-minute pairing code for the new PC", ChatFormatting.AQUA));
+                online.sendSystemMessage(prompt);
+            });
+        });
     }
 
     public static void notifyEnrollment(
@@ -456,6 +509,8 @@ public final class CobbleAuthCommands {
                             .append(Component.literal(" — pick an option").withStyle(ChatFormatting.DARK_GRAY)))
                     .append("\n  ").append(runAction("[My Devices]", "/cobbleauth mydevices",
                             "View your registered devices", ChatFormatting.AQUA))
+                    .append(" ").append(runAction("[Link New PC]", "/cobbleauth mydevices link",
+                            "Get a 5-minute 6-character code to link another PC", ChatFormatting.GREEN))
                     .append(" ").append(runAction("[Recovery Codes]", "/cobbleauth mydevices recovery",
                             "Generate one-time backup recovery codes", ChatFormatting.GOLD))
                     .append(" ").append(suggestAction("[Label]", "/cobbleauth mydevices label 1 ",
@@ -474,6 +529,7 @@ public final class CobbleAuthCommands {
                 .append(" ").append(runAction("[Off]", "/cawhitelist off", "Disable whitelist", ChatFormatting.RED))
                 .append(" ").append(runAction("[List]", "/cawhitelist list", "List whitelisted players", ChatFormatting.AQUA))
                 .append(" ").append(suggestAction("[Add]", "/cawhitelist add ", "Add a player to whitelist", ChatFormatting.YELLOW))
+                .append(" ").append(runAction("[Invite]", "/cawhitelist invite", "Create signed 1-click invite link", ChatFormatting.GREEN))
                 .append("\n  ").append(Component.literal("Players: ").withStyle(ChatFormatting.GRAY))
                 .append(runAction("[Players]", "/cobbleauth list", "List registered players", ChatFormatting.AQUA))
                 .append(" ").append(runAction("[Pending]", "/cobbleauth pending", "View pending approvals & reclaims", ChatFormatting.GOLD))
@@ -874,6 +930,12 @@ public final class CobbleAuthCommands {
                                     : "Revoke device #" + idx,
                             ChatFormatting.RED));
         }
+        out.append("\n  ")
+                .append(runAction("[+ Link New PC (6-Digit Code)]", "/cobbleauth mydevices link",
+                        "Generate a 5-minute code for your new PC", ChatFormatting.GREEN))
+                .append(" ")
+                .append(runAction("[Allow Next PC Once]", "/cobbleauth mydevices allow-once",
+                        "Allow one new device without a code on next join", ChatFormatting.AQUA));
         source.sendSuccess(() -> out, false);
         return devs.size();
     }
@@ -2250,6 +2312,192 @@ public final class CobbleAuthCommands {
         } catch (IOException e) {
             CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed to reload whitelist", e);
             source.sendFailure(Messages.chatError("Failed to reload whitelist: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int myDevicesLink(CommandSourceStack source) {
+        ServerPlayer player;
+        try {
+            player = source.getPlayerOrException();
+        } catch (Exception e) {
+            source.sendFailure(Messages.chatError("Only players can run this command."));
+            return 0;
+        }
+        Accounts.Account account = findPlayerAccount(player);
+        if (account == null) {
+            source.sendFailure(Messages.chatError("No CobbleAuth account is linked to your player."));
+            return 0;
+        }
+        if (account.mode != Accounts.Mode.KEY) {
+            source.sendFailure(Messages.chatError(
+                    "Device linking is only used by Offline Key accounts (yours is " + modeLabel(account.mode) + ")."));
+            return 0;
+        }
+        DeviceLinkCodes.LinkEntry code = CobbleAuth.deviceLinkCodes().createCode(account.internalId);
+        CobbleAuth.audit().record("device_link_code_created", player.getScoreboardName(), account.name, "ttl=300s");
+        MutableComponent out = Messages.chat(
+                        Component.literal("New PC pairing code (expires in 5m): ").withStyle(ChatFormatting.WHITE)
+                                .append(copyChip(code.formattedCode())))
+                .append("\n  ").append(Component.literal("Type ").withStyle(ChatFormatting.GRAY))
+                .append(Component.literal(code.formattedCode()).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+                .append(Component.literal(" on your other PC when prompted at login.").withStyle(ChatFormatting.GRAY));
+        source.sendSuccess(() -> out, false);
+        return 1;
+    }
+
+    private static int myDevicesAllowOnce(CommandSourceStack source) {
+        ServerPlayer player;
+        try {
+            player = source.getPlayerOrException();
+        } catch (Exception e) {
+            source.sendFailure(Messages.chatError("Only players can run this command."));
+            return 0;
+        }
+        Accounts.Account account = findPlayerAccount(player);
+        if (account == null) {
+            source.sendFailure(Messages.chatError("No CobbleAuth account is linked to your player."));
+            return 0;
+        }
+        if (account.mode != Accounts.Mode.KEY) {
+            source.sendFailure(Messages.chatError(
+                    "Allow-once enrollment is only for Offline Key accounts."));
+            return 0;
+        }
+        try {
+            CobbleAuth.accounts().setAllowNextDeviceEnroll(account, true);
+            CobbleAuth.audit().record("self_allow_next_device", player.getScoreboardName(), account.name, "");
+            source.sendSuccess(() -> Messages.chat(
+                    Component.literal("Your next unknown-device login attempt will automatically link to ")
+                            .withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal(account.name).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD))
+                            .append(Component.literal(" (one-time).").withStyle(ChatFormatting.GRAY))),
+                    false);
+            return 1;
+        } catch (IOException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed setting allowNextDeviceEnroll", e);
+            source.sendFailure(Messages.chatError("Failed to enable next-device enrollment."));
+            return 0;
+        }
+    }
+
+    private static int devicesLink(CommandSourceStack source, String targetName) {
+        Accounts.Account account = CobbleAuth.accounts().byName(targetName).orElse(null);
+        if (account == null) {
+            source.sendFailure(Messages.chatError("Unknown player: " + targetName));
+            return 0;
+        }
+        if (account.mode != Accounts.Mode.KEY) {
+            source.sendFailure(Messages.chatError(
+                    account.name + " uses " + modeLabel(account.mode) + " login and doesn't use device keys."));
+            return 0;
+        }
+        DeviceLinkCodes.LinkEntry code = CobbleAuth.deviceLinkCodes().createCode(account.internalId);
+        CobbleAuth.audit().record("admin_device_link_code", source.getTextName(), account.name, "ttl=300s");
+        MutableComponent out = Messages.chat(
+                        Component.literal("Pairing code for ").withStyle(ChatFormatting.WHITE)
+                                .append(Component.literal(account.name).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+                                .append(Component.literal(" (5m): ").withStyle(ChatFormatting.GRAY))
+                                .append(copyChip(code.formattedCode())))
+                .append("\n  ").append(Component.literal("Player enters this code directly in the CobbleAuth Link Screen.")
+                        .withStyle(ChatFormatting.DARK_GRAY));
+        source.sendSuccess(() -> out, true);
+        return 1;
+    }
+
+    private static int whitelistInvite(CommandSourceStack source, int uses, int hours) {
+        if (CobbleAuth.inviteTokens() == null || CobbleAuth.serverPrivateKey() == null) {
+            source.sendFailure(Messages.chatError("CobbleAuth invite store is not initialized."));
+            return 0;
+        }
+        try {
+            long ttlSec = (long) hours * 3600L;
+            InviteTokens.CreatedInvite created = CobbleAuth.inviteTokens().createInvite(
+                    CobbleAuth.serverPrivateKey(), uses, ttlSec, source.getTextName());
+            String fp = CobbleAuth.serverFingerprint();
+            String configuredHost = CobbleAuth.serverHost();
+            String displayAddress = (configuredHost != null && !configuredHost.isBlank())
+                    ? InvitePin.formatAddressFragment(configuredHost, fp, created.token())
+                    : "<your-server-ip>#cobbleauth=" + fp + "&invite=" + created.token();
+
+            CobbleAuth.audit().record("whitelist_invite_created", source.getTextName(), created.record().id(),
+                    "uses=" + uses + " hours=" + hours);
+
+            MutableComponent out = Messages.chat(
+                            Component.literal("CAKE Whitelist Invite ").withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD)
+                                    .append(Component.literal("#" + created.record().id()).withStyle(ChatFormatting.AQUA))
+                                    .append(Component.literal(" (" + uses + (uses == 1 ? " use" : " uses") + ", "
+                                            + hours + "h)").withStyle(ChatFormatting.GRAY)))
+                    .append("\n  ").append(Component.literal("Server Address (paste in Direct Connect / Add Server): ")
+                            .withStyle(ChatFormatting.GRAY))
+                    .append(copyChip(displayAddress));
+            if (configuredHost != null && !configuredHost.isBlank()) {
+                out.append("\n  ").append(Component.literal("URI: ").withStyle(ChatFormatting.GRAY))
+                        .append(copyChip(InvitePin.formatUri(configuredHost, fp, created.token())));
+            } else {
+                out.append("\n  ").append(Component.literal("Tip: set server_host in cobbleauth.properties to prefill your IP.")
+                        .withStyle(ChatFormatting.DARK_GRAY));
+            }
+            source.sendSuccess(() -> out, true);
+            return 1;
+        } catch (IOException | GeneralSecurityException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed creating whitelist invite", e);
+            source.sendFailure(Messages.chatError("Failed to create invite: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int whitelistInviteList(CommandSourceStack source) {
+        if (CobbleAuth.inviteTokens() == null) {
+            source.sendFailure(Messages.chatError("CobbleAuth invite store is not initialized."));
+            return 0;
+        }
+        List<InviteTokens.InviteRecord> list = CobbleAuth.inviteTokens().listActive();
+        if (list.isEmpty()) {
+            source.sendSuccess(() -> Messages.chat(
+                            Component.literal("No active whitelist invites.").withStyle(ChatFormatting.GRAY))
+                    .append(" ")
+                    .append(runAction("[Create Invite]", "/cawhitelist invite",
+                            "Create a single-use 24h invite", ChatFormatting.GREEN)),
+                    false);
+            return 0;
+        }
+        long now = java.time.Instant.now().getEpochSecond();
+        MutableComponent out = Messages.chat(
+                Component.literal("Active Whitelist Invites (" + list.size() + ")").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD));
+        for (InviteTokens.InviteRecord rec : list) {
+            long remHours = Math.max(0L, (rec.expiresAtEpochSec() - now + 3599L) / 3600L);
+            out.append("\n  ")
+                    .append(Component.literal("#" + rec.id()).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD))
+                    .append(Component.literal("  " + rec.usedCount() + "/" + rec.maxUses() + " used  ·  ~"
+                            + remHours + "h left  ·  by " + rec.createdBy()).withStyle(ChatFormatting.GRAY))
+                    .append(" ")
+                    .append(runAction("[Revoke]", "/cawhitelist invite revoke " + rec.id(),
+                            "Revoke invite #" + rec.id(), ChatFormatting.RED));
+        }
+        source.sendSuccess(() -> out, false);
+        return list.size();
+    }
+
+    private static int whitelistInviteRevoke(CommandSourceStack source, String id) {
+        if (CobbleAuth.inviteTokens() == null) {
+            source.sendFailure(Messages.chatError("CobbleAuth invite store is not initialized."));
+            return 0;
+        }
+        try {
+            if (!CobbleAuth.inviteTokens().revoke(id)) {
+                source.sendFailure(Messages.chatError("Invite not found or already revoked: " + id));
+                return 0;
+            }
+            CobbleAuth.audit().record("whitelist_invite_revoked", source.getTextName(), id, "");
+            source.sendSuccess(() -> Messages.chat(
+                    Component.literal("Revoked invite ").withStyle(ChatFormatting.WHITE)
+                            .append(Component.literal("#" + id).withStyle(ChatFormatting.RED, ChatFormatting.BOLD))
+                            .append(Component.literal(".").withStyle(ChatFormatting.GRAY))),
+                    true);
+            return 1;
+        } catch (IOException e) {
+            source.sendFailure(Messages.chatError("Failed to revoke invite: " + e.getMessage()));
             return 0;
         }
     }

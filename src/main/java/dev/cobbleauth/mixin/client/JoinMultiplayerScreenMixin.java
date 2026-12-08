@@ -29,7 +29,7 @@ public abstract class JoinMultiplayerScreenMixin extends Screen {
         }
         this.cobbleauth$button = this.addRenderableWidget(
                 Button.builder(
-                                Component.literal("CobbleAuth"),
+                                Component.translatable("cobbleauth.gui.multiplayer_button"),
                                 btn -> ScreenCompat.setScreen(
                                         this.minecraft, CobbleAuthConfigScreens.create(this)))
                         .bounds(this.width - 88, 6, 80, 20)

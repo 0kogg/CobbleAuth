@@ -28,9 +28,9 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
     private int statusColor = 0xFF55FF55;
 
     public CobbleAuthPassphraseManageScreen(Screen parent) {
-        super(Component.literal(ClientKeystore.isEncryptedOnDisk() && !ClientKeystore.isOsKeyringBacked()
-                ? "Change Keystore Passphrase"
-                : "Optional Passphrase Lock"));
+        super(Component.translatable(ClientKeystore.isEncryptedOnDisk() && !ClientKeystore.isOsKeyringBacked()
+                ? "cobbleauth.gui.passphrase.title.change"
+                : "cobbleauth.gui.passphrase.title.enable"));
         this.parent = parent;
     }
 
@@ -46,36 +46,44 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
         this.oldPassBox = null;
         int y = startY;
         if (encryptedWithUserPass) {
-            this.oldPassBox = maskedBox(centerX - boxWidth / 2, y, boxWidth, "Current passphrase");
+            this.oldPassBox = maskedBox(
+                    centerX - boxWidth / 2, y, boxWidth, "cobbleauth.gui.passphrase.current");
             this.addRenderableWidget(this.oldPassBox);
             y += 24;
         }
         int randW = 72;
-        this.newPassBox = maskedBox(centerX - boxWidth / 2, y, boxWidth - randW - 4, "New passphrase");
+        this.newPassBox = maskedBox(
+                centerX - boxWidth / 2, y, boxWidth - randW - 4, "cobbleauth.gui.passphrase.next");
         this.addRenderableWidget(this.newPassBox);
-        this.addRenderableWidget(Button.builder(Component.literal("Randomize"), b -> handleRandomize())
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("cobbleauth.gui.passphrase.randomize"),
+                        b -> handleRandomize())
                 .bounds(centerX - boxWidth / 2 + (boxWidth - randW), y, randW, 18)
                 .build());
         y += 24;
 
-        this.confirmPassBox = maskedBox(centerX - boxWidth / 2, y, boxWidth, "Confirm new passphrase");
+        this.confirmPassBox = maskedBox(
+                centerX - boxWidth / 2, y, boxWidth, "cobbleauth.gui.passphrase.confirm");
         this.addRenderableWidget(this.confirmPassBox);
         y += 28;
 
         int half = (boxWidth - 8) / 2;
-        String action = encryptedWithUserPass ? "Update" : "Encrypt Key";
-        this.addRenderableWidget(Button.builder(Component.literal(action), b -> handleSave())
+        String actionKey = encryptedWithUserPass
+                ? "cobbleauth.gui.passphrase.update"
+                : "cobbleauth.gui.passphrase.encrypt";
+        this.addRenderableWidget(Button.builder(Component.translatable(actionKey), b -> handleSave())
                 .bounds(centerX - boxWidth / 2, y, half, 20)
                 .build());
-        this.addRenderableWidget(Button.builder(Component.literal("Back"), b -> onClose())
+        this.addRenderableWidget(Button.builder(Component.translatable("cobbleauth.gui.back"), b -> onClose())
                 .bounds(centerX - boxWidth / 2 + half + 8, y, boxWidth - half - 8, 20)
                 .build());
     }
 
-    private EditBox maskedBox(int x, int y, int width, String hint) {
-        EditBox box = new EditBox(this.font, x, y, width, 18, Component.literal(hint));
+    private EditBox maskedBox(int x, int y, int width, String hintKey) {
+        Component label = Component.translatable(hintKey);
+        EditBox box = new EditBox(this.font, x, y, width, 18, label);
         box.setMaxLength(256);
-        box.setHint(Component.literal(hint));
+        box.setHint(label);
         box.addFormatter((text, offset) ->
                 FormattedCharSequence.forward("*".repeat(text.length()), Style.EMPTY));
         return box;
@@ -96,7 +104,7 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
         if (this.minecraft != null) {
             this.minecraft.keyboardHandler.setClipboard(generated);
         }
-        this.statusText = Component.literal("Generated random passphrase and copied to clipboard!");
+        this.statusText = Component.translatable("cobbleauth.gui.passphrase.randomized");
         this.statusColor = 0xFF55FF55;
     }
 
@@ -104,12 +112,12 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
         String next = this.newPassBox == null ? "" : this.newPassBox.getValue();
         String confirm = this.confirmPassBox == null ? "" : this.confirmPassBox.getValue();
         if (next.isEmpty()) {
-            this.statusText = Component.literal("Passphrase cannot be empty.");
+            this.statusText = Component.translatable("cobbleauth.gui.passphrase.empty");
             this.statusColor = 0xFFFF5555;
             return;
         }
         if (!next.equals(confirm)) {
-            this.statusText = Component.literal("Passphrases do not match.");
+            this.statusText = Component.translatable("cobbleauth.gui.passphrase.mismatch");
             this.statusColor = 0xFFFF5555;
             return;
         }
@@ -125,7 +133,7 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
             }
             ScreenCompat.setScreen(this.minecraft, this.parent);
         } catch (GeneralSecurityException | IOException | IllegalStateException e) {
-            this.statusText = Component.literal("Failed: " + e.getMessage());
+            this.statusText = Component.translatable("cobbleauth.gui.error.failed", e.getMessage());
             this.statusColor = 0xFFFF5555;
         }
     }
@@ -155,7 +163,7 @@ public final class CobbleAuthPassphraseManageScreen extends Screen {
 
         graphics.centeredText(this.font, this.title, centerX, startY - 28, 0xFFFFFFFF);
         graphics.centeredText(this.font,
-                Component.literal("Optional: encrypts client.key on disk for shared computers."),
+                Component.translatable("cobbleauth.gui.passphrase.subtitle"),
                 centerX, startY - 15, 0xFFAAAAAA);
 
         if (!this.statusText.getString().isEmpty()) {

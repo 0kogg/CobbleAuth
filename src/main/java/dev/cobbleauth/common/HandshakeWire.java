@@ -7,46 +7,152 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Shared wire codec for CobbleAuth login-channel messages ({@code challenge}, {@code proof}, {@code result}).
- * Uses Minecraft's exact VarInt / UTF-8 / byte-array framing over Netty {@link ByteBuf} with strict
- * pre-allocation bounds so malformed, truncated, or oversized fuzz payloads fail cleanly.
+ * Prefixes every message with a frozen {@link ProtocolHeader} so incompatible major versions fail
+ * negotiation cleanly without hitting decoder or signature errors.
  */
 public final class HandshakeWire {
+    public static final int PROTOCOL_V1 = 1;
+    public static final int CURRENT_PROTOCOL_VERSION = PROTOCOL_V1;
+    public static final int MIN_SUPPORTED_PROTOCOL = PROTOCOL_V1;
+    public static final int PROTOCOL_MAGIC = 0x43415631; // "CAV1"
+    public static final int MAX_PROTOCOL_VERSION = 1000;
+
     public static final int MAX_NONCE_CHARS = 64;
     public static final int MAX_SERVER_ID_CHARS = 64;
     public static final int MAX_PUBLIC_KEY_CHARS = 2048;
     public static final int MAX_X25519_KEY_CHARS = 256;
     public static final int MAX_SIGNATURE_BYTES = 512;
     public static final int MAX_VERSION_CHARS = 64;
+    public static final int MAX_URL_CHARS = 512;
     public static final int MAX_REASON_CHARS = 128;
+    public static final int MAX_INVITE_TOKEN_CHARS = 512;
+    public static final int MAX_LINK_CODE_CHARS = 32;
+
+    public static final int CAP_INVITE_TOKEN = 1 << 0;
+    public static final int CAP_LINK_CODE = 1 << 1;
+
+    public record ProtocolHeader(
+            int minProtocol,
+            int maxProtocol,
+            String modVersion,
+            String downloadUrl,
+            int capabilities) {
+
+        public ProtocolHeader {
+            modVersion = modVersion == null ? "" : modVersion;
+            downloadUrl = downloadUrl == null ? "" : downloadUrl;
+        }
+
+        public static ProtocolHeader serverDefault(
+                int minProtocol, int maxProtocol, String modVersion, String downloadUrl) {
+            return new ProtocolHeader(minProtocol, maxProtocol, modVersion, downloadUrl, 0);
+        }
+
+        public static ProtocolHeader clientDefault(int minProtocol, int maxProtocol, String modVersion) {
+            return new ProtocolHeader(minProtocol, maxProtocol, modVersion, "", 0);
+        }
+
+        public boolean isCompatibleWithLocal() {
+            return minProtocol <= CURRENT_PROTOCOL_VERSION && maxProtocol >= MIN_SUPPORTED_PROTOCOL;
+        }
+    }
 
     public record Challenge(
+            ProtocolHeader header,
             String nonce,
             String serverId,
             String encodedServerKey,
             long timestamp,
             byte[] serverSignature,
             String serverX25519Public) {
+
+        public Challenge(
+                String nonce,
+                String serverId,
+                String encodedServerKey,
+                long timestamp,
+                byte[] serverSignature,
+                String serverX25519Public) {
+            this(
+                    ProtocolHeader.serverDefault(
+                            PROTOCOL_V1, CURRENT_PROTOCOL_VERSION, CobbleAuth.VERSION, UpdateChecker.RELEASES_PAGE_URL),
+                    nonce,
+                    serverId,
+                    encodedServerKey,
+                    timestamp,
+                    serverSignature,
+                    serverX25519Public);
+        }
     }
 
     public record Proof(
+            ProtocolHeader header,
             String clientKey,
             byte[] signature,
             String nonce,
             long timestamp,
             String version,
-            String clientX25519Public) {
+            String clientX25519Public,
+            String inviteToken,
+            String linkCode) {
+
+        public Proof {
+            inviteToken = inviteToken == null ? "" : inviteToken.trim();
+            linkCode = linkCode == null ? "" : linkCode.trim();
+        }
+
+        public Proof(
+                ProtocolHeader header,
+                String clientKey,
+                byte[] signature,
+                String nonce,
+                long timestamp,
+                String version,
+                String clientX25519Public) {
+            this(header, clientKey, signature, nonce, timestamp, version, clientX25519Public, "", "");
+        }
+
+        public Proof(
+                String clientKey,
+                byte[] signature,
+                String nonce,
+                long timestamp,
+                String version,
+                String clientX25519Public) {
+            this(
+                    ProtocolHeader.clientDefault(MIN_SUPPORTED_PROTOCOL, CURRENT_PROTOCOL_VERSION, version),
+                    clientKey,
+                    signature,
+                    nonce,
+                    timestamp,
+                    version,
+                    clientX25519Public,
+                    "",
+                    "");
+        }
     }
 
     public record AuthResult(
+            ProtocolHeader header,
             boolean accepted,
             String reason,
             boolean transportEncryption) {
+
+        public AuthResult(boolean accepted, String reason, boolean transportEncryption) {
+            this(
+                    ProtocolHeader.serverDefault(
+                            PROTOCOL_V1, CURRENT_PROTOCOL_VERSION, CobbleAuth.VERSION, UpdateChecker.RELEASES_PAGE_URL),
+                    accepted,
+                    reason,
+                    transportEncryption);
+        }
     }
 
     private HandshakeWire() {
     }
 
     public static void writeChallenge(ByteBuf out, Challenge challenge) {
+        writeHeader(out, challenge.header());
         writeUtf(out, challenge.nonce(), MAX_NONCE_CHARS);
         writeUtf(out, challenge.serverId(), MAX_SERVER_ID_CHARS);
         writeUtf(out, challenge.encodedServerKey(), MAX_PUBLIC_KEY_CHARS);
@@ -69,6 +175,10 @@ public final class HandshakeWire {
     }
 
     public static Challenge readChallenge(ByteBuf in) {
+        ProtocolHeader header = readHeader(in);
+        if (!header.isCompatibleWithLocal()) {
+            return new Challenge(header, "", "", "", 0L, new byte[0], "");
+        }
         String nonce = readUtf(in, MAX_NONCE_CHARS);
         String serverId = readUtf(in, MAX_SERVER_ID_CHARS);
         String encodedServerKey = readUtf(in, MAX_PUBLIC_KEY_CHARS);
@@ -84,17 +194,42 @@ public final class HandshakeWire {
                 x25519 = readUtf(in, MAX_X25519_KEY_CHARS);
             }
         }
-        return new Challenge(nonce, serverId, encodedServerKey, timestamp, serverSig, x25519);
+        return new Challenge(header, nonce, serverId, encodedServerKey, timestamp, serverSig, x25519);
     }
 
     public static void writeProof(ByteBuf out, Proof proof) {
+        ProtocolHeader baseHeader = proof.header() != null
+                ? proof.header()
+                : ProtocolHeader.clientDefault(MIN_SUPPORTED_PROTOCOL, CURRENT_PROTOCOL_VERSION, proof.version());
+        boolean hasInvite = !proof.inviteToken().isEmpty();
+        boolean hasLink = !proof.linkCode().isEmpty();
+        int caps = baseHeader.capabilities()
+                | (hasInvite ? CAP_INVITE_TOKEN : 0)
+                | (hasLink ? CAP_LINK_CODE : 0);
+        ProtocolHeader effectiveHeader = caps == baseHeader.capabilities()
+                ? baseHeader
+                : new ProtocolHeader(
+                        baseHeader.minProtocol(),
+                        baseHeader.maxProtocol(),
+                        baseHeader.modVersion(),
+                        baseHeader.downloadUrl(),
+                        caps);
+
+        writeHeader(out, effectiveHeader);
         writeUtf(out, proof.clientKey(), MAX_PUBLIC_KEY_CHARS);
         writeByteArray(out, proof.signature(), MAX_SIGNATURE_BYTES);
         writeUtf(out, proof.nonce(), MAX_NONCE_CHARS);
         out.writeLong(proof.timestamp());
         writeUtf(out, proof.version() == null ? "0.0.0" : proof.version(), MAX_VERSION_CHARS);
-        if (proof.clientX25519Public() != null && !proof.clientX25519Public().isEmpty()) {
-            writeUtf(out, proof.clientX25519Public(), MAX_X25519_KEY_CHARS);
+        String x25519 = proof.clientX25519Public() == null ? "" : proof.clientX25519Public();
+        if (!x25519.isEmpty() || hasInvite || hasLink) {
+            writeUtf(out, x25519, MAX_X25519_KEY_CHARS);
+        }
+        if (hasInvite) {
+            writeUtf(out, proof.inviteToken(), MAX_INVITE_TOKEN_CHARS);
+        }
+        if (hasLink) {
+            writeUtf(out, proof.linkCode(), MAX_LINK_CODE_CHARS);
         }
     }
 
@@ -109,6 +244,10 @@ public final class HandshakeWire {
     }
 
     public static Proof readProof(ByteBuf in) {
+        ProtocolHeader header = readHeader(in);
+        if (!header.isCompatibleWithLocal()) {
+            return new Proof(header, "", new byte[0], "", 0L, header.modVersion(), "", "", "");
+        }
         String clientKey = readUtf(in, MAX_PUBLIC_KEY_CHARS);
         byte[] sig = readByteArray(in, MAX_SIGNATURE_BYTES);
         String nonce = readUtf(in, MAX_NONCE_CHARS);
@@ -118,10 +257,17 @@ public final class HandshakeWire {
         long timestamp = in.readLong();
         String version = in.isReadable() ? readUtf(in, MAX_VERSION_CHARS) : "0.0.0";
         String x25519 = in.isReadable() ? readUtf(in, MAX_X25519_KEY_CHARS) : "";
-        return new Proof(clientKey, sig, nonce, timestamp, version, x25519);
+        String inviteToken = ((header.capabilities() & CAP_INVITE_TOKEN) != 0 && in.isReadable())
+                ? readUtf(in, MAX_INVITE_TOKEN_CHARS)
+                : "";
+        String linkCode = ((header.capabilities() & CAP_LINK_CODE) != 0 && in.isReadable())
+                ? readUtf(in, MAX_LINK_CODE_CHARS)
+                : "";
+        return new Proof(header, clientKey, sig, nonce, timestamp, version, x25519, inviteToken, linkCode);
     }
 
     public static void writeResult(ByteBuf out, AuthResult result) {
+        writeHeader(out, result.header());
         out.writeBoolean(result.accepted());
         writeUtf(out, result.reason() == null ? "unknown" : result.reason(), MAX_REASON_CHARS);
         if (result.transportEncryption()) {
@@ -140,13 +286,48 @@ public final class HandshakeWire {
     }
 
     public static AuthResult readResult(ByteBuf in) {
+        ProtocolHeader header = readHeader(in);
+        if (!header.isCompatibleWithLocal()) {
+            return new AuthResult(header, false, "upgrade_required", false);
+        }
         if (!in.isReadable()) {
             throw new DecoderException("Truncated auth result");
         }
         boolean accepted = in.readBoolean();
         String reason = readUtf(in, MAX_REASON_CHARS);
         boolean transport = in.isReadable() && in.readBoolean();
-        return new AuthResult(accepted, reason, transport);
+        return new AuthResult(header, accepted, reason, transport);
+    }
+
+    private static void writeHeader(ByteBuf out, ProtocolHeader header) {
+        ProtocolHeader h = header != null
+                ? header
+                : ProtocolHeader.serverDefault(PROTOCOL_V1, CURRENT_PROTOCOL_VERSION, "", "");
+        out.writeInt(PROTOCOL_MAGIC);
+        writeVarInt(out, h.minProtocol());
+        writeVarInt(out, h.maxProtocol());
+        writeUtf(out, h.modVersion(), MAX_VERSION_CHARS);
+        writeUtf(out, h.downloadUrl(), MAX_URL_CHARS);
+        writeVarInt(out, h.capabilities());
+    }
+
+    private static ProtocolHeader readHeader(ByteBuf in) {
+        if (in.readableBytes() < Integer.BYTES) {
+            throw new DecoderException("Truncated CobbleAuth packet header");
+        }
+        int magic = in.readInt();
+        if (magic != PROTOCOL_MAGIC) {
+            throw new DecoderException("Unsupported CobbleAuth packet header");
+        }
+        int minProtocol = readVarInt(in);
+        int maxProtocol = readVarInt(in);
+        if (minProtocol < 1 || maxProtocol < minProtocol || maxProtocol > MAX_PROTOCOL_VERSION) {
+            throw new DecoderException("Invalid protocol version bounds: " + minProtocol + ".." + maxProtocol);
+        }
+        String modVersion = readUtf(in, MAX_VERSION_CHARS);
+        String downloadUrl = readUtf(in, MAX_URL_CHARS);
+        int capabilities = readVarInt(in);
+        return new ProtocolHeader(minProtocol, maxProtocol, modVersion, downloadUrl, capabilities);
     }
 
     private static byte[] toByteArray(ByteBuf buf) {

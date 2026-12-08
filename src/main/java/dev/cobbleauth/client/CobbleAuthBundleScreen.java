@@ -23,7 +23,7 @@ public final class CobbleAuthBundleScreen extends Screen {
     private int statusColor = 0xFF55FF55;
 
     public CobbleAuthBundleScreen(Screen parent) {
-        super(Component.literal("Transfer & Rotate Device Key"));
+        super(Component.translatable("cobbleauth.gui.bundle.title"));
         this.parent = parent;
     }
 
@@ -35,31 +35,37 @@ public final class CobbleAuthBundleScreen extends Screen {
         int startY = Math.max(44, (this.height - 116) / 2);
 
         String previousPath = this.pathBox == null ? defaultBundlePath() : this.pathBox.getValue();
-        this.pathBox = new EditBox(this.font, left, startY, boxWidth, 18, Component.literal("Bundle path"));
+        this.pathBox = new EditBox(
+                this.font, left, startY, boxWidth, 18, Component.translatable("cobbleauth.gui.bundle.path"));
         this.pathBox.setMaxLength(512);
         this.pathBox.setValue(previousPath);
         this.addRenderableWidget(this.pathBox);
 
-        this.passphraseBox = new EditBox(this.font, left, startY + 24, boxWidth, 18, Component.literal("Bundle passphrase"));
+        this.passphraseBox = new EditBox(
+                this.font, left, startY + 24, boxWidth, 18, Component.translatable("cobbleauth.gui.bundle.passphrase"));
         this.passphraseBox.setMaxLength(256);
-        this.passphraseBox.setHint(Component.literal("Bundle encryption passphrase"));
+        this.passphraseBox.setHint(Component.translatable("cobbleauth.gui.bundle.passphrase_hint"));
         this.passphraseBox.addFormatter((text, offset) ->
                 FormattedCharSequence.forward("*".repeat(text.length()), Style.EMPTY));
         this.addRenderableWidget(this.passphraseBox);
 
         int half = (boxWidth - 6) / 2;
-        this.addRenderableWidget(Button.builder(Component.literal("Export Bundle"), b -> handleExport())
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("cobbleauth.gui.bundle.export"), b -> handleExport())
                 .bounds(left, startY + 50, half, 18)
                 .build());
-        this.addRenderableWidget(Button.builder(Component.literal("Import Bundle"), b -> handleImport())
+        this.addRenderableWidget(Button.builder(
+                        Component.translatable("cobbleauth.gui.bundle.import"), b -> handleImport())
                 .bounds(left + half + 6, startY + 50, boxWidth - half - 6, 18)
                 .build());
 
-        String rotateLabel = this.rotateArmed ? "Confirm Rotate Keypair!" : "Rotate Keypair";
-        this.addRenderableWidget(Button.builder(Component.literal(rotateLabel), b -> handleRotate())
+        String rotateKey = this.rotateArmed
+                ? "cobbleauth.gui.bundle.rotate_confirm"
+                : "cobbleauth.gui.bundle.rotate";
+        this.addRenderableWidget(Button.builder(Component.translatable(rotateKey), b -> handleRotate())
                 .bounds(left, startY + 74, half, 18)
                 .build());
-        this.addRenderableWidget(Button.builder(Component.literal("Back"), b -> onClose())
+        this.addRenderableWidget(Button.builder(Component.translatable("cobbleauth.gui.back"), b -> onClose())
                 .bounds(left + half + 6, startY + 74, boxWidth - half - 6, 18)
                 .build());
     }
@@ -74,7 +80,7 @@ public final class CobbleAuthBundleScreen extends Screen {
         String rawPath = this.pathBox == null ? "" : this.pathBox.getValue().trim();
         String pass = this.passphraseBox == null ? "" : this.passphraseBox.getValue();
         if (rawPath.isEmpty() || pass.isEmpty()) {
-            setStatus("Bundle path and passphrase are required.", 0xFFFF5555);
+            setStatus(Component.translatable("cobbleauth.gui.bundle.required"), 0xFFFF5555);
             return;
         }
         try {
@@ -84,9 +90,10 @@ public final class CobbleAuthBundleScreen extends Screen {
             }
             ClientKeystore.exportEncryptedBundle(target, pass.toCharArray());
             this.rotateArmed = false;
-            setStatus("Exported encrypted bundle to " + target.getFileName(), 0xFF55FF55);
+            setStatus(Component.translatable("cobbleauth.gui.bundle.exported", target.getFileName().toString()),
+                    0xFF55FF55);
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
-            setStatus("Export failed: " + e.getMessage(), 0xFFFF5555);
+            setStatus(Component.translatable("cobbleauth.gui.bundle.export_failed", e.getMessage()), 0xFFFF5555);
         }
     }
 
@@ -94,23 +101,23 @@ public final class CobbleAuthBundleScreen extends Screen {
         String rawPath = this.pathBox == null ? "" : this.pathBox.getValue().trim();
         String pass = this.passphraseBox == null ? "" : this.passphraseBox.getValue();
         if (rawPath.isEmpty() || pass.isEmpty()) {
-            setStatus("Bundle path and passphrase are required.", 0xFFFF5555);
+            setStatus(Component.translatable("cobbleauth.gui.bundle.required"), 0xFFFF5555);
             return;
         }
         try {
             int importedPins = ClientKeystore.importEncryptedBundle(
                     Path.of(rawPath), pass.toCharArray(), null);
             this.rotateArmed = false;
-            setStatus("Imported keypair & " + importedPins + " pin(s).", 0xFF55FF55);
+            setStatus(Component.translatable("cobbleauth.gui.bundle.imported", importedPins), 0xFF55FF55);
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
-            setStatus("Import failed: " + e.getMessage(), 0xFFFF5555);
+            setStatus(Component.translatable("cobbleauth.gui.bundle.import_failed", e.getMessage()), 0xFFFF5555);
         }
     }
 
     private void handleRotate() {
         if (!this.rotateArmed) {
             this.rotateArmed = true;
-            setStatus("Click again to replace your device keypair (servers will require allow-enroll).", 0xFFFFD166);
+            setStatus(Component.translatable("cobbleauth.gui.bundle.rotate_warn"), 0xFFFFD166);
             this.clearWidgets();
             this.init();
             return;
@@ -118,17 +125,17 @@ public final class CobbleAuthBundleScreen extends Screen {
         try {
             ClientKeystore.rotateKeyPair(null);
             this.rotateArmed = false;
-            setStatus("Generated new device keypair.", 0xFF55FF55);
+            setStatus(Component.translatable("cobbleauth.gui.bundle.rotated"), 0xFF55FF55);
             this.clearWidgets();
             this.init();
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
             this.rotateArmed = false;
-            setStatus("Rotate failed: " + e.getMessage(), 0xFFFF5555);
+            setStatus(Component.translatable("cobbleauth.gui.bundle.rotate_failed", e.getMessage()), 0xFFFF5555);
         }
     }
 
-    private void setStatus(String text, int color) {
-        this.statusText = Component.literal(text);
+    private void setStatus(Component text, int color) {
+        this.statusText = text;
         this.statusColor = color;
     }
 
@@ -145,7 +152,7 @@ public final class CobbleAuthBundleScreen extends Screen {
 
         graphics.centeredText(this.font, this.title, centerX, startY - 28, 0xFFFFFFFF);
         graphics.centeredText(this.font,
-                Component.literal("Transfer client.key + server pins across PCs or rotate keys."),
+                Component.translatable("cobbleauth.gui.bundle.subtitle"),
                 centerX, startY - 15, 0xFFAAAAAA);
 
         if (!this.statusText.getString().isEmpty()) {

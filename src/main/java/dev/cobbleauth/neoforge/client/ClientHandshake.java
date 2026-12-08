@@ -2,8 +2,9 @@ package dev.cobbleauth.neoforge.client;
 
 //? if neoforge {
 /*import dev.cobbleauth.client.CobbleAuthConfigScreens;
+import dev.cobbleauth.client.CobbleAuthDeviceLinkScreen;
 import dev.cobbleauth.client.CobbleAuthPinMismatchScreen;
-import dev.cobbleauth.client.ScreenCompat;
+import dev.cobbleauth.client.CobbleAuthVersionMismatchScreen;
 import dev.cobbleauth.common.ClientConfig;
 import dev.cobbleauth.common.ClientHandshakeLogic;
 import dev.cobbleauth.common.ClientKeystore;
@@ -20,12 +21,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ConnectScreen;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.login.ClientboundCustomQueryPacket;
@@ -85,6 +81,41 @@ public final class ClientHandshake {
                         "Authentication result: " + (result.accepted()
                                 ? "accepted"
                                 : "rejected (" + result.reason() + ")"));
+                if (!result.accepted()
+                        && ("upgrade_required".equals(result.reason())
+                                || "client_outdated".equals(result.reason()))) {
+                    ServerData effective = serverData != null
+                            ? serverData
+                            : (minecraft != null ? minecraft.getCurrentServer() : null);
+                    CobbleAuthVersionMismatchScreen.showOnDisconnect(
+                            minecraft,
+                            connection,
+                            effective,
+                            result.header(),
+                            true,
+                            "client_outdated".equals(result.reason()));
+                    connection.send(new ServerboundCustomQueryAnswerPacket(
+                            packet.transactionId(), new LoginPayloads.RawQueryAnswerPayload(new byte[0])));
+                    connection.disconnect(Component.literal("[CobbleAuth] Client update required"));
+                    return true;
+                }
+                if (!result.accepted()
+                        && ("unknown_key".equals(result.reason())
+                                || "link_invalid".equals(result.reason())
+                                || "link_expired".equals(result.reason()))) {
+                    ServerData effective = serverData != null
+                            ? serverData
+                            : (minecraft != null ? minecraft.getCurrentServer() : null);
+                    CobbleAuthDeviceLinkScreen.showOnDisconnect(
+                            minecraft,
+                            connection,
+                            effective,
+                            result.reason());
+                    connection.send(new ServerboundCustomQueryAnswerPacket(
+                            packet.transactionId(), new LoginPayloads.RawQueryAnswerPayload(new byte[0])));
+                    connection.disconnect(Component.literal("[CobbleAuth] Device link required"));
+                    return true;
+                }
                 TransportCrypto.SessionKeys keys = connection != null ? PENDING_TRANSPORT.remove(connection) : null;
                 if (result.accepted() && result.transportEncryption() && keys != null) {
                     Channel channel = ((ConnectionAccessor) (Object) connection).cobbleauth$getChannel();
@@ -124,21 +155,24 @@ public final class ClientHandshake {
         ClientHandshakeLogic.ChallengeOutcome outcome = ClientHandshakeLogic.processChallenge(
                 data, effectiveData != null ? effectiveData.ip : null, remoteAddr);
         if (!outcome.ok()) {
-            connection.disconnect(Component.literal(outcome.errorMessage()));
-            if (outcome.pinMismatch() && minecraft != null) {
-                Screen fallbackParent = new JoinMultiplayerScreen(new TitleScreen());
-                Runnable reconnect = effectiveData == null
-                        ? null
-                        : () -> ConnectScreen.startConnecting(
-                                fallbackParent,
-                                minecraft,
-                                ServerAddress.parseString(effectiveData.ip),
-                                effectiveData,
-                                false,
-                                null);
-                ScreenCompat.setScreen(minecraft, new CobbleAuthPinMismatchScreen(
-                        fallbackParent, outcome.pinKey(), outcome.expectedPin(), outcome.receivedPin(), reconnect));
+            if (outcome.versionMismatch()) {
+                CobbleAuthVersionMismatchScreen.showOnDisconnect(
+                        minecraft,
+                        connection,
+                        effectiveData,
+                        outcome.serverHeader(),
+                        outcome.clientTooOld(),
+                        false);
+            } else if (outcome.pinMismatch() && minecraft != null) {
+                CobbleAuthPinMismatchScreen.showOnDisconnect(
+                        minecraft,
+                        connection,
+                        effectiveData,
+                        outcome.pinKey(),
+                        outcome.expectedPin(),
+                        outcome.receivedPin());
             }
+            connection.disconnect(Component.literal(outcome.errorMessage()));
             return;
         }
 

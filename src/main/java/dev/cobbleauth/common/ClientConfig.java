@@ -57,7 +57,47 @@ public final class ClientConfig {
         }
     }
 
+    public enum VaultScope {
+        SHARED("shared", "Shared PC Vault"),
+        INSTANCE("instance", "This Instance Only");
+
+        private final String configValue;
+        private final String displayName;
+
+        VaultScope(String configValue, String displayName) {
+            this.configValue = configValue;
+            this.displayName = displayName;
+        }
+
+        public String configValue() {
+            return this.configValue;
+        }
+
+        public String displayName() {
+            return this.displayName;
+        }
+
+        public VaultScope next() {
+            VaultScope[] all = values();
+            return all[(this.ordinal() + 1) % all.length];
+        }
+
+        public static VaultScope parse(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return null;
+            }
+            String norm = raw.trim().toLowerCase(Locale.ROOT);
+            for (VaultScope scope : values()) {
+                if (scope.configValue.equals(norm) || scope.name().equalsIgnoreCase(norm)) {
+                    return scope;
+                }
+            }
+            return null;
+        }
+    }
+
     private static final Set<String> KNOWN_KEYS = Set.of(
+            "vault_scope",
             "keystore_mode",
             "manual_keystore_path",
             "strict_pinning",
@@ -70,6 +110,7 @@ public final class ClientConfig {
             "show_update_badge");
 
     public record Values(
+            VaultScope vaultScope,
             KeystoreMode keystoreMode,
             String manualKeystorePath,
             boolean strictPinning,
@@ -81,8 +122,34 @@ public final class ClientConfig {
             boolean updateChecker,
             boolean showUpdateBadge) {
 
+        public Values(
+                KeystoreMode keystoreMode,
+                String manualKeystorePath,
+                boolean strictPinning,
+                boolean requireTransportEncryption,
+                boolean autoAcceptInvitePins,
+                boolean lockKeystoreOnDisconnect,
+                boolean sendClientVersion,
+                boolean showMultiplayerButton,
+                boolean updateChecker,
+                boolean showUpdateBadge) {
+            this(
+                    VaultScope.SHARED,
+                    keystoreMode,
+                    manualKeystorePath,
+                    strictPinning,
+                    requireTransportEncryption,
+                    autoAcceptInvitePins,
+                    lockKeystoreOnDisconnect,
+                    sendClientVersion,
+                    showMultiplayerButton,
+                    updateChecker,
+                    showUpdateBadge);
+        }
+
         public static Values defaults() {
             return new Values(
+                    VaultScope.SHARED,
                     KeystoreMode.AUTO,
                     "",
                     false,
@@ -95,8 +162,24 @@ public final class ClientConfig {
                     true);
         }
 
+        public Values withVaultScope(VaultScope value) {
+            return new Values(
+                    value == null ? VaultScope.SHARED : value,
+                    this.keystoreMode,
+                    this.manualKeystorePath,
+                    this.strictPinning,
+                    this.requireTransportEncryption,
+                    this.autoAcceptInvitePins,
+                    this.lockKeystoreOnDisconnect,
+                    this.sendClientVersion,
+                    this.showMultiplayerButton,
+                    this.updateChecker,
+                    this.showUpdateBadge);
+        }
+
         public Values withKeystoreMode(KeystoreMode value) {
             return new Values(
+                    this.vaultScope,
                     value == null ? KeystoreMode.AUTO : value,
                     this.manualKeystorePath,
                     this.strictPinning,
@@ -111,6 +194,7 @@ public final class ClientConfig {
 
         public Values withManualKeystorePath(String value) {
             return new Values(
+                    this.vaultScope,
                     this.keystoreMode,
                     value == null ? "" : value.trim(),
                     this.strictPinning,
@@ -125,6 +209,7 @@ public final class ClientConfig {
 
         public Values withStrictPinning(boolean value) {
             return new Values(
+                    this.vaultScope,
                     this.keystoreMode,
                     this.manualKeystorePath,
                     value,
@@ -139,6 +224,7 @@ public final class ClientConfig {
 
         public Values withRequireTransportEncryption(boolean value) {
             return new Values(
+                    this.vaultScope,
                     this.keystoreMode,
                     this.manualKeystorePath,
                     this.strictPinning,
@@ -153,6 +239,7 @@ public final class ClientConfig {
 
         public Values withAutoAcceptInvitePins(boolean value) {
             return new Values(
+                    this.vaultScope,
                     this.keystoreMode,
                     this.manualKeystorePath,
                     this.strictPinning,
@@ -167,6 +254,7 @@ public final class ClientConfig {
 
         public Values withLockKeystoreOnDisconnect(boolean value) {
             return new Values(
+                    this.vaultScope,
                     this.keystoreMode,
                     this.manualKeystorePath,
                     this.strictPinning,
@@ -181,6 +269,7 @@ public final class ClientConfig {
 
         public Values withSendClientVersion(boolean value) {
             return new Values(
+                    this.vaultScope,
                     this.keystoreMode,
                     this.manualKeystorePath,
                     this.strictPinning,
@@ -195,6 +284,7 @@ public final class ClientConfig {
 
         public Values withShowMultiplayerButton(boolean value) {
             return new Values(
+                    this.vaultScope,
                     this.keystoreMode,
                     this.manualKeystorePath,
                     this.strictPinning,
@@ -209,6 +299,7 @@ public final class ClientConfig {
 
         public Values withUpdateChecker(boolean value) {
             return new Values(
+                    this.vaultScope,
                     this.keystoreMode,
                     this.manualKeystorePath,
                     this.strictPinning,
@@ -223,6 +314,7 @@ public final class ClientConfig {
 
         public Values withShowUpdateBadge(boolean value) {
             return new Values(
+                    this.vaultScope,
                     this.keystoreMode,
                     this.manualKeystorePath,
                     this.strictPinning,
@@ -274,7 +366,8 @@ public final class ClientConfig {
                 }
             }
             current = new Values(
-                    parseKeystoreMode(props, "keystore_mode", defaults.keystoreMode(), log),
+                    parseEnum(props, "vault_scope", defaults.vaultScope(), VaultScope::parse, log),
+                    parseEnum(props, "keystore_mode", defaults.keystoreMode(), KeystoreMode::parse, log),
                     props.getProperty("manual_keystore_path", defaults.manualKeystorePath()).trim(),
                     parseBoolean(props, "strict_pinning", defaults.strictPinning(), log),
                     parseBoolean(props, "require_transport_encryption", defaults.requireTransportEncryption(), log),
@@ -310,6 +403,7 @@ public final class ClientConfig {
 
     private static Properties toProperties(Values v) {
         Properties props = new Properties();
+        props.setProperty("vault_scope", v.vaultScope().configValue());
         props.setProperty("keystore_mode", v.keystoreMode().configValue());
         props.setProperty("manual_keystore_path", v.manualKeystorePath());
         props.setProperty("strict_pinning", Boolean.toString(v.strictPinning()));
@@ -323,16 +417,20 @@ public final class ClientConfig {
         return props;
     }
 
-    private static KeystoreMode parseKeystoreMode(
-            Properties props, String key, KeystoreMode fallback, Consumer<String> errorLogger) {
+    private static <E> E parseEnum(
+            Properties props,
+            String key,
+            E fallback,
+            java.util.function.Function<String, E> parser,
+            Consumer<String> errorLogger) {
         String raw = props.getProperty(key);
         if (raw == null || raw.isBlank()) {
             return fallback;
         }
-        KeystoreMode parsed = KeystoreMode.parse(raw);
+        E parsed = parser.apply(raw);
         if (parsed == null) {
-            errorLogger.accept("[CobbleAuth] Invalid keystore_mode '" + raw
-                    + "' (using default: " + fallback.configValue() + ")");
+            errorLogger.accept("[CobbleAuth] Invalid " + key + " '" + raw
+                    + "' (using default: " + fallback + ")");
             return fallback;
         }
         return parsed;

@@ -9,22 +9,18 @@ import dev.cobbleauth.common.CobbleAuth;
 import dev.cobbleauth.common.CobbleAuthCommands;
 import dev.cobbleauth.common.FloodgateLoginState;
 import dev.cobbleauth.common.HandshakeWire;
+import dev.cobbleauth.common.LoginProfileHelper;
 import dev.cobbleauth.common.Messages;
 import dev.cobbleauth.common.NettyTransportCipher;
 import dev.cobbleauth.common.ServerHandshakeLogic;
 import dev.cobbleauth.common.TransportCrypto;
-import dev.cobbleauth.common.WhitelistSupport;
 import dev.cobbleauth.mixin.accessor.ConnectionAccessor;
 import dev.cobbleauth.mixin.accessor.ServerLoginAccessor;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
-import java.io.IOException;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -36,8 +32,6 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.players.NameAndId;
-import net.minecraft.server.players.UserWhiteListEntry;
 
 /** Fabric server side of the Ed25519 challenge-response login handshake. */
 public final class ServerHandshake {
@@ -60,7 +54,7 @@ public final class ServerHandshake {
                 return;
             }
 
-            String name = normalizeName(handler.getUserName());
+            String name = ServerHandshakeLogic.normalizeName(handler.getUserName());
             Accounts.Account account = CobbleAuth.accounts().byCurrentName(name).orElse(null);
 
             if (account != null && account.mode == Accounts.Mode.PREMIUM) {
@@ -76,7 +70,7 @@ public final class ServerHandshake {
                 }
             }
 
-            String ip = remoteIp(connection.getRemoteAddress());
+            String ip = ServerHandshakeLogic.remoteIp(connection.getRemoteAddress());
             if (!CobbleAuth.limiter().allow(ip)) {
                 CobbleAuth.stats().recordRateLimited();
                 CobbleAuth.stats().recordFailure("rate_limited");
@@ -140,8 +134,14 @@ public final class ServerHandshake {
                                 return;
                             }
 
-                            String sessionBlock = applyStableProfile(netHandler, connection, verified.account(),
-                                    verified.clientKey());
+                            String sessionBlock = LoginProfileHelper.applyStableProfile(
+                                    netHandler,
+                                    connection,
+                                    verified.account(),
+                                    verified.clientKey(),
+                                    kick("session_replaced"),
+                                    verified.inviteRedeemed(),
+                                    verified.inviteToken());
                             if (sessionBlock != null) {
                                 CobbleAuth.stats().recordFailure(sessionBlock);
                                 CobbleAuthApi.fireAuthFailed(new AuthFailed(name, sessionBlock, ip, Instant.now()));
@@ -196,70 +196,14 @@ public final class ServerHandshake {
         CobbleAuth.LOGGER.log(System.Logger.Level.DEBUG, "Fabric server handshake registered");
     }
 
-    private static String applyStableProfile(
-            net.minecraft.server.network.ServerLoginPacketListenerImpl handler,
-            Connection connection,
-            Accounts.Account account,
-            String clientKey) {
-        if (account == null || account.profileUuid == null || account.profileUuid.isEmpty()) {
-            return null;
-        }
-        try {
-            UUID stable = UUID.fromString(account.profileUuid);
-            ServerLoginAccessor accessor = (ServerLoginAccessor) (Object) handler;
-            GameProfile current = accessor.getAuthenticatedProfile();
-            if (current == null) {
-                return null;
-            }
-            GameProfile effective = (stable.equals(current.id()) && account.name.equals(current.name()))
-                    ? current
-                    : new GameProfile(stable, account.name, current.properties());
-
-            String sessionBlock = CobbleAuth.sessions().openSession(
-                    effective.id(),
-                    "login-" + System.identityHashCode(handler),
-                    clientKey,
-                    CobbleAuth.sessionPolicy(),
-                    CobbleAuth.maxSessionsPerAccount(),
-                    () -> {
-                        if (connection != null && connection.isConnected()) {
-                            connection.disconnect(kick("session_replaced"));
-                        }
-                    });
-            if (sessionBlock != null) {
-                return sessionBlock;
-            }
-
-            accessor.setAuthenticatedProfile(effective);
-            WhitelistSupport.syncOnLogin(accessor.getServer(), effective, account);
-            return null;
-        } catch (RuntimeException e) {
-            CobbleAuth.LOGGER.log(System.Logger.Level.ERROR, "Failed to apply stable profile", e);
-            return null;
-        }
-    }
-
     private static void sendResult(
             net.minecraft.server.network.ServerLoginPacketListenerImpl handler,
             boolean accepted,
             String reason,
             boolean transportEncryption) {
-        byte[] bytes = HandshakeWire.encodeResult(
-                new HandshakeWire.AuthResult(accepted, reason, transportEncryption));
+        byte[] bytes = HandshakeWire.encodeResult(new HandshakeWire.AuthResult(
+                ServerHandshakeLogic.serverProtocolHeader(), accepted, reason, transportEncryption));
         ServerLoginNetworking.getSender(handler).sendPacket(RESULT, new FriendlyByteBuf(Unpooled.wrappedBuffer(bytes)));
-    }
-
-    private static String remoteIp(SocketAddress remote) {
-        if (remote instanceof InetSocketAddress inet) {
-            InetAddress addr = inet.getAddress();
-            return addr != null ? addr.getHostAddress() : inet.getHostString();
-        }
-        return remote == null ? "unknown" : remote.toString();
-    }
-
-    private static String normalizeName(String connectionInfo) {
-        int index = connectionInfo.lastIndexOf(" (");
-        return index == -1 ? connectionInfo : connectionInfo.substring(0, index);
     }
 
     private static void deny(net.fabricmc.fabric.api.networking.v1.LoginPacketSender sender, String reason) {
@@ -271,7 +215,7 @@ public final class ServerHandshake {
     }
 
     private static Component kick(String reason) {
-        return Messages.kick(reason);
+        return Messages.versionKick(reason);
     }
 }
 //?}

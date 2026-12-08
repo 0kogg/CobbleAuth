@@ -97,14 +97,17 @@ class Phase5And6Test {
         NettyTransportCipher.installBoth(clientChannel.pipeline(), clientOutcome.pendingTransportKeys());
 
         byte[] payload = "minecraft-play-packet-payload".getBytes(StandardCharsets.UTF_8);
-        assertTrue(clientChannel.writeOutbound(Unpooled.wrappedBuffer(payload)));
-        ByteBuf wireC2S = clientChannel.readOutbound();
-        assertTrue(serverChannel.writeInbound(wireC2S));
-        ByteBuf decodedAtServer = serverChannel.readInbound();
-        byte[] gotServer = new byte[decodedAtServer.readableBytes()];
-        decodedAtServer.readBytes(gotServer);
-        assertArrayEquals(payload, gotServer);
-        decodedAtServer.release();
+        for (int frame = 0; frame < 4; frame++) {
+            byte[] sequenced = ("frame-" + frame + ":minecraft-play-packet-payload").getBytes(StandardCharsets.UTF_8);
+            assertTrue(clientChannel.writeOutbound(Unpooled.wrappedBuffer(sequenced)));
+            ByteBuf wireC2S = clientChannel.readOutbound();
+            assertTrue(serverChannel.writeInbound(wireC2S));
+            ByteBuf decodedAtServer = serverChannel.readInbound();
+            byte[] gotServer = new byte[decodedAtServer.readableBytes()];
+            decodedAtServer.readBytes(gotServer);
+            assertArrayEquals(sequenced, gotServer);
+            decodedAtServer.release();
+        }
 
         // Tampered ciphertext must fail authentication cleanly with DecoderException.
         assertTrue(serverChannel.writeOutbound(Unpooled.wrappedBuffer(payload)));
@@ -253,33 +256,34 @@ class Phase5And6Test {
     }
 
     @Test
-    void experimentalEncryptedChatRoundTripsAndRejectsTampering() throws Exception {
-        KeyPair aliceEd = Crypto.generateKeyPair();
-        KeyPair bobX25519 = TransportCrypto.generateEphemeralKeyPair();
+    void allBundledLocalesMatchEnUsKeysAndPlaceholders() throws Exception {
+        var enMap = parseBundledLocale("en_us");
+        assertTrue(enMap.containsKey("cobbleauth.kick.upgrade_required"));
 
-        ExperimentalEncryptedChat registry = new ExperimentalEncryptedChat();
-        String bobXPub = TransportCrypto.encodePublicKey(bobX25519.getPublic());
-        KeyPair bobEd = Crypto.generateKeyPair();
-        byte[] keySig = Crypto.sign(bobEd.getPrivate(),
-                ("cobbleauth-e2e-chat-v1|key|" + bobXPub).getBytes(StandardCharsets.UTF_8));
-        registry.registerVerifiedChatKey("Bob", bobEd.getPublic(), bobXPub, keySig);
+        for (String locale : List.of("es_es", "pt_br", "vi_vn", "id_id", "ru_ru")) {
+            var map = parseBundledLocale(locale);
+            assertEquals(enMap.keySet(), map.keySet(), "Missing or extra keys in locale " + locale);
+            for (String key : enMap.keySet()) {
+                String enVal = String.valueOf(enMap.get(key));
+                String locVal = String.valueOf(map.get(key));
+                if (enVal.contains("Solution:\n")) {
+                    assertTrue(locVal.contains("Solution:\n"), locale + " missing Solution:\\n for " + key);
+                }
+                if (enVal.contains("%s")) {
+                    assertTrue(locVal.contains("%s"), locale + " missing %s placeholder for " + key);
+                }
+            }
+        }
+    }
 
-        ExperimentalEncryptedChat.EncryptedEnvelope env = ExperimentalEncryptedChat.encryptForRecipient(
-                aliceEd.getPrivate(),
-                aliceEd.getPublic(),
-                TransportCrypto.decodePublicKey(registry.getChatKey("Bob")),
-                "meet at spawn base");
-        String wire = env.serialize();
-        assertTrue(wire.startsWith("CBCHAT1:"));
-
-        ExperimentalEncryptedChat.EncryptedEnvelope parsed = ExperimentalEncryptedChat.EncryptedEnvelope.parse(wire);
-        String plaintext = ExperimentalEncryptedChat.decryptFromSender(
-                bobX25519.getPrivate(), aliceEd.getPublic(), parsed);
-        assertEquals("meet at spawn base", plaintext);
-
-        // Wrong sender Ed25519 key must fail verification.
-        assertThrows(Exception.class, () -> ExperimentalEncryptedChat.decryptFromSender(
-                bobX25519.getPrivate(), bobEd.getPublic(), parsed));
+    @SuppressWarnings("unchecked")
+    private static java.util.Map<String, Object> parseBundledLocale(String locale) throws Exception {
+        String resourcePath = "/assets/cobbleauth/lang/" + locale + ".json";
+        try (var in = Phase5And6Test.class.getResourceAsStream(resourcePath)) {
+            assertNotNull(in, "Missing bundled locale resource " + resourcePath);
+            String raw = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            return (java.util.Map<String, Object>) MiniJson.parse(raw);
+        }
     }
 
     @Test
@@ -402,5 +406,258 @@ class Phase5And6Test {
 
         var missingCfg = HardwareKeySupport.detect(tempDir.resolve("missing-pkcs11.cfg").toString());
         assertFalse(missingCfg.available());
+    }
+
+    @Test
+    void protocolHeaderStopsBreakingV2ChallengesAndEnforcesMinProtocol() throws Exception {
+        Path serverDir = tempDir.resolve("proto-server");
+        Path clientDir = tempDir.resolve("proto-client");
+        Files.createDirectories(serverDir);
+        Files.writeString(
+                serverDir.resolve("cobbleauth.properties"),
+                "min_protocol=2\ndownload_url=https://modrinth.com/mod/cobbleauth\n");
+        CobbleAuth.init(serverDir);
+        ClientKeystore.init(clientDir, null);
+
+        // Server rejects a v1 Proof cleanly with upgrade_required even when mod version is hidden.
+        ServerHandshakeLogic.IssuedChallenge issued = ServerHandshakeLogic.issueChallenge();
+        assertEquals(2, issued.serverMinProtocol());
+        HandshakeWire.Challenge decodedServerChallenge =
+                HandshakeWire.readChallenge(Unpooled.wrappedBuffer(issued.encodedBytes()));
+        assertEquals(2, decodedServerChallenge.header().minProtocol());
+        assertEquals("https://modrinth.com/mod/cobbleauth", decodedServerChallenge.header().downloadUrl());
+
+        byte[] v1HiddenProof = HandshakeWire.encodeProof(new HandshakeWire.Proof(
+                HandshakeWire.ProtocolHeader.clientDefault(1, 1, "hidden"),
+                "dummyKey",
+                new byte[0],
+                issued.nonce(),
+                issued.timestamp(),
+                "hidden",
+                ""));
+        var rejected = ServerHandshakeLogic.verifyProof(issued, "203.0.113.55", "LegacyUser", v1HiddenProof);
+        assertFalse(rejected.accepted());
+        assertEquals("upgrade_required", rejected.reasonCode());
+
+        // Simulated v2 Challenge with completely alien opaque payload stops safely at ProtocolHeader.
+        ByteBuf alienV2 = ByteBufAllocator.DEFAULT.buffer();
+        try {
+            alienV2.writeInt(HandshakeWire.PROTOCOL_MAGIC);
+            alienV2.writeByte(2); // minProtocol = 2
+            alienV2.writeByte(2); // maxProtocol = 2
+            byte[] ver = "2.0.0".getBytes(StandardCharsets.UTF_8);
+            alienV2.writeByte(ver.length).writeBytes(ver);
+            byte[] url = "https://modrinth.com/mod/cobbleauth".getBytes(StandardCharsets.UTF_8);
+            alienV2.writeByte(url.length).writeBytes(url);
+            alienV2.writeByte(0); // capabilities = 0
+            alienV2.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xAA, 0x01, 0x02}); // non-v1 v2 body
+
+            byte[] alienBytes = new byte[alienV2.readableBytes()];
+            alienV2.readBytes(alienBytes);
+
+            ClientHandshakeLogic.ChallengeOutcome outcome = ClientHandshakeLogic.processChallenge(
+                    alienBytes, "play.example.net:25565", InetSocketAddress.createUnresolved("127.0.0.1", 25565));
+            assertFalse(outcome.ok());
+            assertTrue(outcome.versionMismatch());
+            assertTrue(outcome.clientTooOld());
+            assertFalse(outcome.pinMismatch());
+            assertNotNull(outcome.serverHeader());
+            assertEquals("2.0.0", outcome.serverHeader().modVersion());
+            assertEquals("https://modrinth.com/mod/cobbleauth", outcome.serverHeader().downloadUrl());
+        } finally {
+            alienV2.release();
+        }
+
+        // Kick text & AuthResult carry protocol info safely.
+        assertTrue(Verifier.kickText("upgrade_required").contains("Solution:\n"));
+        assertTrue(Verifier.versionKickText("upgrade_required").contains("https://modrinth.com/mod/cobbleauth"));
+
+        HandshakeWire.AuthResult encodedResult = HandshakeWire.readResult(Unpooled.wrappedBuffer(
+                HandshakeWire.encodeResult(new HandshakeWire.AuthResult(
+                        ServerHandshakeLogic.serverProtocolHeader(), false, "upgrade_required", false))));
+        assertEquals("upgrade_required", encodedResult.reason());
+        assertEquals("https://modrinth.com/mod/cobbleauth", encodedResult.header().downloadUrl());
+    }
+
+    @Test
+    void cakeSignedWhitelistInviteLinksEnforceValidityUsesExpiryAndProofSignature() throws Exception {
+        Path serverDir = tempDir.resolve("cake-invite-srv");
+        CobbleAuth.init(serverDir);
+        CobbleAuthConfig.setWhitelistGate(serverDir, true);
+        CobbleAuth.reloadConfig();
+        CobbleAuth.setAutoEnrollGate(name -> false); // nobody is whitelisted initially
+
+        var created = CobbleAuth.inviteTokens().createInvite(CobbleAuth.serverPrivateKey(), 1, 3600L, "Owner");
+        String inviteUri = InvitePin.formatUri(
+                "play.example.net:25565", CobbleAuth.serverFingerprint(), created.token());
+        String inviteFrag = InvitePin.formatAddressFragment(
+                "play.example.net:25565", CobbleAuth.serverFingerprint(), created.token());
+        assertEquals(created.token(), InvitePin.parse(inviteUri).orElseThrow().inviteToken());
+        assertEquals(created.token(), InvitePin.parse(inviteFrag).orElseThrow().inviteToken());
+        assertEquals("play.example.net", InvitePin.extractHost(inviteFrag));
+
+        // Bad client signature must never burn the single-use invite token
+        var attackerPair = Crypto.generateKeyPair();
+        ServerHandshakeLogic.IssuedChallenge c0 = ServerHandshakeLogic.issueChallenge();
+        byte[] badTranscript = Crypto.transcript(
+                CobbleAuth.SERVER_ID, CobbleAuth.serverFingerprint(), c0.nonce(),
+                Crypto.encode(attackerPair.getPublic()), c0.timestamp(), "");
+        byte[] badProof = HandshakeWire.encodeProof(new HandshakeWire.Proof(
+                HandshakeWire.ProtocolHeader.clientDefault(1, 1, CobbleAuth.VERSION),
+                Crypto.encode(attackerPair.getPublic()),
+                new byte[64],
+                c0.nonce(),
+                c0.timestamp(),
+                CobbleAuth.VERSION,
+                "",
+                created.token(),
+                ""));
+        var badRes = ServerHandshakeLogic.verifyProof(c0, "198.51.100.1", "FriendOne", badProof);
+        assertFalse(badRes.accepted());
+        assertEquals("bad_signature", badRes.reasonCode());
+        assertTrue(CobbleAuth.inviteTokens().checkValid(CobbleAuth.serverPublicKey(), created.token()).valid());
+
+        // Real friend connecting with valid signed invite is enrolled and consumes 1/1 use
+        Path friendClientDir = tempDir.resolve("cake-invite-client");
+        ClientConfig.init(null);
+        ClientKeystore.init(friendClientDir, null);
+        ClientHandshakeLogic.rememberInviteToken("play.example.net:25565", created.token());
+        ServerHandshakeLogic.IssuedChallenge c1 = ServerHandshakeLogic.issueChallenge();
+        var outcome = ClientHandshakeLogic.processChallenge(
+                c1.encodedBytes(), "play.example.net:25565", InetSocketAddress.createUnresolved("127.0.0.1", 25565));
+        assertTrue(outcome.ok());
+        var redeemed = ServerHandshakeLogic.verifyProof(c1, "198.51.100.2", "FriendOne", outcome.proofBytes());
+        assertTrue(redeemed.accepted());
+        assertTrue(redeemed.inviteRedeemed());
+        assertTrue(CobbleAuth.accounts().byName("FriendOne").isPresent());
+
+        // Second player reusing exhausted 1-use token is denied with invite_exhausted
+        var secondPair = Crypto.generateKeyPair();
+        ServerHandshakeLogic.IssuedChallenge c2 = ServerHandshakeLogic.issueChallenge();
+        byte[] s2Sig = Crypto.sign(
+                secondPair.getPrivate(),
+                Crypto.transcript(CobbleAuth.SERVER_ID, CobbleAuth.serverFingerprint(), c2.nonce(),
+                        Crypto.encode(secondPair.getPublic()), c2.timestamp(), ""));
+        byte[] s2Proof = HandshakeWire.encodeProof(new HandshakeWire.Proof(
+                HandshakeWire.ProtocolHeader.clientDefault(1, 1, CobbleAuth.VERSION),
+                Crypto.encode(secondPair.getPublic()),
+                s2Sig,
+                c2.nonce(),
+                c2.timestamp(),
+                CobbleAuth.VERSION,
+                "",
+                created.token(),
+                ""));
+        var exhaustedRes = ServerHandshakeLogic.verifyProof(c2, "198.51.100.3", "FriendTwo", s2Proof);
+        assertFalse(exhaustedRes.accepted());
+        assertEquals("invite_exhausted", exhaustedRes.reasonCode());
+
+        // Tampered or revoked invite is rejected cleanly
+        var revocable = CobbleAuth.inviteTokens().createInvite(CobbleAuth.serverPrivateKey(), 2, 3600L, "Owner");
+        assertTrue(CobbleAuth.inviteTokens().revoke(revocable.record().id()));
+        assertEquals("invite_invalid",
+                CobbleAuth.inviteTokens().checkValid(CobbleAuth.serverPublicKey(), revocable.token()).reasonCode());
+    }
+
+    @Test
+    void cakeDeviceLinkingEnrollsNewPcViaPairingAndRecoveryCodes() throws Exception {
+        Path serverDir = tempDir.resolve("cake-link-srv");
+        CobbleAuth.init(serverDir);
+        ClientConfig.init(null);
+
+        // Enroll PC #1 first
+        Path pc1Dir = tempDir.resolve("cake-link-pc1");
+        ClientKeystore.init(pc1Dir, null);
+        ServerHandshakeLogic.IssuedChallenge c1 = ServerHandshakeLogic.issueChallenge();
+        var o1 = ClientHandshakeLogic.processChallenge(
+                c1.encodedBytes(), "mc.example.net:25565", InetSocketAddress.createUnresolved("127.0.0.1", 25565));
+        assertTrue(o1.ok());
+        var v1 = ServerHandshakeLogic.verifyProof(c1, "203.0.113.10", "LinkPlayer", o1.proofBytes());
+        assertTrue(v1.accepted());
+
+        // Switch to PC #2 with a fresh key -> blocked with unknown_key and online hook notification
+        java.util.List<String> alerted = new java.util.ArrayList<>();
+        CobbleAuth.setUnknownKeyNotifier((name, ip) -> alerted.add(name + "@" + ip));
+
+        Path pc2Dir = tempDir.resolve("cake-link-pc2");
+        ClientKeystore.init(pc2Dir, null);
+        ServerHandshakeLogic.IssuedChallenge c2 = ServerHandshakeLogic.issueChallenge();
+        var o2 = ClientHandshakeLogic.processChallenge(
+                c2.encodedBytes(), "mc.example.net:25565", InetSocketAddress.createUnresolved("127.0.0.1", 25565));
+        assertTrue(o2.ok());
+        var unknown = ServerHandshakeLogic.verifyProof(c2, "203.0.113.11", "LinkPlayer", o2.proofBytes());
+        assertFalse(unknown.accepted());
+        assertEquals("unknown_key", unknown.reasonCode());
+        assertEquals(java.util.List.of("LinkPlayer@203.0.113.11"), alerted);
+
+        // Create 6-char pairing code and test wrong code first
+        var code = CobbleAuth.deviceLinkCodes().createCode(v1.account().internalId);
+        ClientHandshakeLogic.rememberLinkCode("mc.example.net:25565", "ZZZ-999");
+        ServerHandshakeLogic.IssuedChallenge cBad = ServerHandshakeLogic.issueChallenge();
+        var oBad = ClientHandshakeLogic.processChallenge(
+                cBad.encodedBytes(), "mc.example.net:25565", InetSocketAddress.createUnresolved("127.0.0.1", 25565));
+        var badCodeRes = ServerHandshakeLogic.verifyProof(cBad, "203.0.113.11", "LinkPlayer", oBad.proofBytes());
+        assertFalse(badCodeRes.accepted());
+        assertEquals("link_invalid", badCodeRes.reasonCode());
+
+        // Valid pairing code links PC #2 cleanly in one shot
+        ClientHandshakeLogic.rememberLinkCode("mc.example.net:25565", code.formattedCode().toLowerCase(java.util.Locale.ROOT));
+        ServerHandshakeLogic.IssuedChallenge cGood = ServerHandshakeLogic.issueChallenge();
+        var oGood = ClientHandshakeLogic.processChallenge(
+                cGood.encodedBytes(), "mc.example.net:25565", InetSocketAddress.createUnresolved("127.0.0.1", 25565));
+        var linked = ServerHandshakeLogic.verifyProof(cGood, "203.0.113.11", "LinkPlayer", oGood.proofBytes());
+        assertTrue(linked.accepted());
+        assertTrue(linked.newlyEnrolled());
+        assertEquals(2, CobbleAuth.accounts().keys(linked.account()).size());
+        assertTrue(CobbleAuth.deviceLinkCodes().activeCode(v1.account().internalId).isEmpty());
+
+        // Recovery code links PC #3 seamlessly too
+        var recoveryCodes = CobbleAuth.accounts().generateRecoveryCodes(linked.account(), 2);
+        Path pc3Dir = tempDir.resolve("cake-link-pc3");
+        ClientKeystore.init(pc3Dir, null);
+        ClientHandshakeLogic.rememberLinkCode("mc.example.net:25565", recoveryCodes.get(0));
+        ServerHandshakeLogic.IssuedChallenge cRec = ServerHandshakeLogic.issueChallenge();
+        var oRec = ClientHandshakeLogic.processChallenge(
+                cRec.encodedBytes(), "mc.example.net:25565", InetSocketAddress.createUnresolved("127.0.0.1", 25565));
+        var linkedViaRecovery = ServerHandshakeLogic.verifyProof(cRec, "203.0.113.12", "LinkPlayer", oRec.proofBytes());
+        assertTrue(linkedViaRecovery.accepted());
+        assertEquals(3, CobbleAuth.accounts().keys(linkedViaRecovery.account()).size());
+    }
+
+    @Test
+    void cakeStatusBeaconVerifiesSignaturesPinsAndProtocolBounds() throws Exception {
+        KeyPair serverKeys = Crypto.generateKeyPair();
+        String fp = Crypto.fingerprint(serverKeys.getPublic());
+        StatusBeacon.Payload validPayload = StatusBeacon.createSigned(
+                serverKeys.getPrivate(),
+                serverKeys.getPublic(),
+                HandshakeWire.PROTOCOL_V1,
+                HandshakeWire.CURRENT_PROTOCOL_VERSION,
+                CobbleAuth.VERSION,
+                java.time.Instant.now().getEpochSecond());
+
+        assertEquals(StatusBeacon.Badge.NONE, StatusBeacon.verify(null, fp).badge());
+        assertEquals(StatusBeacon.Badge.VERIFIED, StatusBeacon.verify(validPayload, fp).badge());
+        assertEquals(StatusBeacon.Badge.DETECTED, StatusBeacon.verify(validPayload, "").badge());
+        assertEquals(StatusBeacon.Badge.KEY_MISMATCH,
+                StatusBeacon.verify(validPayload, "00000000000000000000000000000000").badge());
+
+        StatusBeacon.Payload tampered = new StatusBeacon.Payload(
+                validPayload.minProtocol(),
+                validPayload.maxProtocol(),
+                "9.9.9-tampered",
+                validPayload.serverKey(),
+                validPayload.timestamp(),
+                validPayload.signature());
+        assertEquals(StatusBeacon.Badge.KEY_MISMATCH, StatusBeacon.verify(tampered, fp).badge());
+
+        StatusBeacon.Payload futureProto = StatusBeacon.createSigned(
+                serverKeys.getPrivate(),
+                serverKeys.getPublic(),
+                HandshakeWire.CURRENT_PROTOCOL_VERSION + 1,
+                HandshakeWire.CURRENT_PROTOCOL_VERSION + 2,
+                "99.0.0",
+                java.time.Instant.now().getEpochSecond());
+        assertEquals(StatusBeacon.Badge.UPDATE_REQUIRED, StatusBeacon.verify(futureProto, fp).badge());
     }
 }

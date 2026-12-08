@@ -2,6 +2,9 @@
   "required": true,
   "package": "dev.cobbleauth.mixin",
   "compatibilityLevel": "${java}",
+  "mixins": [
+    "ClientboundStatusResponsePacketMixin"
+  ],
   "server": [
     "PremiumLoginMixin",
     "LoginAuthFallbackMixin",
@@ -12,7 +15,10 @@
     "client.ClientHandshakePacketListenerImplMixin",
     "client.ConnectScreenMixin",
     "client.JoinMultiplayerScreenMixin",
-    "client.ServerAddressMixin"
+    "client.OnlineServerEntryMixin",
+    "client.ServerAddressMixin",
+    "client.ServerDataMixin",
+    "client.ServerStatusPingerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

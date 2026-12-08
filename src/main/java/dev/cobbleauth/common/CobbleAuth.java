@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Semaphore;
+import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 
 /** Loader-agnostic initializer and shared services for CobbleAuth. */
@@ -28,7 +29,7 @@ public final class CobbleAuth {
     public static final System.Logger LOGGER = System.getLogger("CobbleAuth");
     public static final String NAMESPACE = "cobbleauth";
     public static final String SERVER_ID = "cobbleauth-server";
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.1.0";
 
     private static final Duration ENROLLMENT_RATE_WINDOW = Duration.ofHours(1);
     private static final int MAX_PROBED_PREMIUM_NAMES = 10_000;
@@ -39,6 +40,8 @@ public final class CobbleAuth {
     private static CobbleAuthConfig.Values config = CobbleAuthConfig.Values.defaults();
     private static Accounts accounts;
     private static PendingApprovals pendingApprovals;
+    private static InviteTokens inviteTokens;
+    private static final DeviceLinkCodes deviceLinkCodes = new DeviceLinkCodes();
     private static AuditLog audit;
     private static ReplayCache replays;
     private static RateLimiter limiter;
@@ -47,7 +50,6 @@ public final class CobbleAuth {
     private static final GeoIpAdvisor geoIp = new GeoIpAdvisor();
     private static final WebhookNotifier webhooks = new WebhookNotifier();
     private static final MetricsServer metricsServer = new MetricsServer();
-    private static final ExperimentalEncryptedChat encryptedChat = new ExperimentalEncryptedChat();
     private static final UpdateChecker updateChecker = new UpdateChecker();
 
     private static final Set<String> probedPremiumNames = Collections.newSetFromMap(
@@ -73,6 +75,7 @@ public final class CobbleAuth {
     private static final Semaphore PROBE_DELAY_SLOTS = new Semaphore(MAX_CONCURRENT_PROBE_DELAYS);
 
     private static Predicate<String> autoEnrollGate;
+    private static volatile BiConsumer<String, String> unknownKeyNotifier;
     private static CompatScan.Report compatReport;
     private static PublicKey serverPublicKey;
     private static PrivateKey serverPrivateKey;
@@ -86,12 +89,12 @@ public final class CobbleAuth {
             configDirectory = configDir;
             Files.createDirectories(configDir);
             autoEnrollGate = null;
+            unknownKeyNotifier = null;
             compatReport = null;
             stats = new Stats();
             sessions = new SessionTracker();
             probedPremiumNames.clear();
             enrollmentsByIp.clear();
-            encryptedChat.clear();
 
             loadConfig(configDir);
             audit = new AuditLog(configDir);
@@ -99,6 +102,7 @@ public final class CobbleAuth {
             accounts = Accounts.load(configDir);
             pendingApprovals = PendingApprovals.load(configDir);
             pendingApprovals.pruneExpired(config.pendingTtlHours());
+            inviteTokens = InviteTokens.load(configDir);
             replays = new ReplayCache();
             limiter = new RateLimiter();
             updateChecker.resetNotifications();
@@ -155,13 +159,15 @@ public final class CobbleAuth {
                 + "\n  transport_encryption=" + config.transportEncryption()
                 + "\n  metrics_enabled=" + config.metricsEnabled()
                 + "\n  geoip_anomaly_alerts=" + config.geoipAnomalyAlerts()
-                + "\n  experimental_e2e_chat=" + config.experimentalE2eChat()
                 + "\n  update_checker=" + config.updateChecker()
                 + "\n  pending_ttl_hours=" + config.pendingTtlHours()
                 + "\n  min_client_version=" + (config.minClientVersion().isEmpty() ? "<unset>" : config.minClientVersion())
                 + "\n  webhook_format=" + config.webhookFormat()
                 + "\n  proxy_forwarding=" + config.proxyForwarding()
-                + "\n  notify_enrollments_in_chat=" + config.notifyEnrollmentsInChat();
+                + "\n  notify_enrollments_in_chat=" + config.notifyEnrollmentsInChat()
+                + "\n  min_protocol=" + config.minProtocol()
+                + "\n  download_url=" + config.downloadUrl()
+                + "\n  status_beacon=" + config.statusBeacon();
     }
 
     public static void shutdown() {
@@ -327,10 +333,6 @@ public final class CobbleAuth {
         return config.transportEncryption();
     }
 
-    public static boolean experimentalE2eChatEnabled() {
-        return config.experimentalE2eChat();
-    }
-
     public static void setAutoEnrollGate(Predicate<String> gate) {
         autoEnrollGate = gate;
     }
@@ -434,6 +436,25 @@ public final class CobbleAuth {
         return pendingApprovals;
     }
 
+    public static InviteTokens inviteTokens() {
+        return inviteTokens;
+    }
+
+    public static DeviceLinkCodes deviceLinkCodes() {
+        return deviceLinkCodes;
+    }
+
+    public static void setUnknownKeyNotifier(BiConsumer<String, String> notifier) {
+        unknownKeyNotifier = notifier;
+    }
+
+    public static void notifyUnknownKeyAttempt(String playerName, String ip) {
+        BiConsumer<String, String> notifier = unknownKeyNotifier;
+        if (notifier != null) {
+            notifier.accept(playerName, ip);
+        }
+    }
+
     public static AuditLog audit() {
         return audit;
     }
@@ -466,10 +487,6 @@ public final class CobbleAuth {
         return metricsServer;
     }
 
-    public static ExperimentalEncryptedChat encryptedChat() {
-        return encryptedChat;
-    }
-
     public static UpdateChecker updateChecker() {
         return updateChecker;
     }
@@ -484,6 +501,19 @@ public final class CobbleAuth {
 
     public static String minClientVersion() {
         return config.minClientVersion();
+    }
+
+    public static int minProtocol() {
+        return Math.max(HandshakeWire.PROTOCOL_V1, config.minProtocol());
+    }
+
+    public static String downloadUrl() {
+        String configured = config.downloadUrl();
+        return (configured == null || configured.isBlank()) ? UpdateChecker.RELEASES_PAGE_URL : configured;
+    }
+
+    public static boolean statusBeaconEnabled() {
+        return config.statusBeacon();
     }
 
     public static String webhookFormat() {

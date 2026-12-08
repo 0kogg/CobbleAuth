@@ -1,6 +1,6 @@
 # CobbleAuth — Design Specification
 
-Status: **v1.0.0** implemented on Fabric and NeoForge (Minecraft 26.3). (Formerly *Endoauth*.)
+Status: **v1.1.0** implemented on Fabric and NeoForge (Minecraft 26.1.2 / 26.2 / 26.3). (Formerly *Endoauth*.)
 
 ## Purpose
 

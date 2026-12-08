@@ -39,7 +39,6 @@ public final class CobbleAuthConfig {
             "login_timeout_seconds",
             "geoip_anomaly_alerts",
             "transport_encryption",
-            "experimental_e2e_chat",
             "metrics_enabled",
             "metrics_prometheus_port",
             "webhook_url",
@@ -52,7 +51,12 @@ public final class CobbleAuthConfig {
             "proxy_forwarding",
             "proxy_public_key",
             "proxy_max_skew_seconds",
-            "notify_enrollments_in_chat");
+            "notify_enrollments_in_chat",
+            "min_protocol",
+            "download_url",
+            "status_beacon");
+
+    private static final Set<String> LEGACY_IGNORED_KEYS = Set.of("experimental_e2e_chat");
 
     public record Values(
             boolean autoEnroll,
@@ -77,7 +81,6 @@ public final class CobbleAuthConfig {
             int loginTimeoutSeconds,
             boolean geoipAnomalyAlerts,
             boolean transportEncryption,
-            boolean experimentalE2eChat,
             boolean metricsEnabled,
             int metricsPrometheusPort,
             String webhookUrl,
@@ -90,7 +93,89 @@ public final class CobbleAuthConfig {
             String proxyForwarding,
             String proxyPublicKey,
             int proxyMaxSkewSeconds,
-            boolean notifyEnrollmentsInChat) {
+            boolean notifyEnrollmentsInChat,
+            int minProtocol,
+            String downloadUrl,
+            boolean statusBeacon) {
+
+        public Values(
+                boolean autoEnroll,
+                boolean whitelistGate,
+                int premiumProbeDelayMillis,
+                int maxDevicesPerAccount,
+                Set<String> reservedNames,
+                boolean reserveProbedPremiumNames,
+                int maxEnrollmentsPerIpPerHour,
+                boolean redactKickReasons,
+                String serverHost,
+                CompatScan.Mode compatMode,
+                FloodgateBridge.Mode floodgateMode,
+                int maxConfigBackups,
+                boolean auditRedactIps,
+                long auditMaxBytes,
+                int auditRetentionDays,
+                SessionTracker.SessionPolicy sessionPolicy,
+                int maxSessionsPerAccount,
+                boolean lanAuthEnabled,
+                String locale,
+                int loginTimeoutSeconds,
+                boolean geoipAnomalyAlerts,
+                boolean transportEncryption,
+                boolean metricsEnabled,
+                int metricsPrometheusPort,
+                String webhookUrl,
+                String webhookEvents,
+                boolean webhookIncludeIp,
+                String webhookFormat,
+                boolean updateChecker,
+                int pendingTtlHours,
+                String minClientVersion,
+                String proxyForwarding,
+                String proxyPublicKey,
+                int proxyMaxSkewSeconds,
+                boolean notifyEnrollmentsInChat,
+                int minProtocol,
+                String downloadUrl) {
+            this(
+                    autoEnroll,
+                    whitelistGate,
+                    premiumProbeDelayMillis,
+                    maxDevicesPerAccount,
+                    reservedNames,
+                    reserveProbedPremiumNames,
+                    maxEnrollmentsPerIpPerHour,
+                    redactKickReasons,
+                    serverHost,
+                    compatMode,
+                    floodgateMode,
+                    maxConfigBackups,
+                    auditRedactIps,
+                    auditMaxBytes,
+                    auditRetentionDays,
+                    sessionPolicy,
+                    maxSessionsPerAccount,
+                    lanAuthEnabled,
+                    locale,
+                    loginTimeoutSeconds,
+                    geoipAnomalyAlerts,
+                    transportEncryption,
+                    metricsEnabled,
+                    metricsPrometheusPort,
+                    webhookUrl,
+                    webhookEvents,
+                    webhookIncludeIp,
+                    webhookFormat,
+                    updateChecker,
+                    pendingTtlHours,
+                    minClientVersion,
+                    proxyForwarding,
+                    proxyPublicKey,
+                    proxyMaxSkewSeconds,
+                    notifyEnrollmentsInChat,
+                    minProtocol,
+                    downloadUrl,
+                    true);
+        }
 
         public static Values defaults() {
             return new Values(
@@ -117,7 +202,6 @@ public final class CobbleAuthConfig {
                     false,
                     false,
                     false,
-                    false,
                     0,
                     "",
                     "bruteforce,pending,enroll",
@@ -129,7 +213,10 @@ public final class CobbleAuthConfig {
                     "off",
                     "",
                     30,
-                    false);
+                    false,
+                    HandshakeWire.PROTOCOL_V1,
+                    UpdateChecker.RELEASES_PAGE_URL,
+                    true);
         }
     }
 
@@ -195,7 +282,7 @@ public final class CobbleAuthConfig {
         Values def = Values.defaults();
 
         for (String key : props.stringPropertyNames()) {
-            if (!KNOWN_KEYS.contains(key)) {
+            if (!KNOWN_KEYS.contains(key) && !LEGACY_IGNORED_KEYS.contains(key)) {
                 log.accept("[CobbleAuth] Unknown config key '" + key + "' in cobbleauth.properties; ignoring.");
             }
         }
@@ -223,7 +310,6 @@ public final class CobbleAuthConfig {
                 parseIntInRange(props, "login_timeout_seconds", def.loginTimeoutSeconds(), 5, 120, log),
                 parseBoolean(props, "geoip_anomaly_alerts", def.geoipAnomalyAlerts(), log),
                 parseBoolean(props, "transport_encryption", def.transportEncryption(), log),
-                parseBoolean(props, "experimental_e2e_chat", def.experimentalE2eChat(), log),
                 parseBoolean(props, "metrics_enabled", def.metricsEnabled(), log),
                 parseIntInRange(props, "metrics_prometheus_port", def.metricsPrometheusPort(), 0, 65535, log),
                 props.getProperty("webhook_url", def.webhookUrl()).trim(),
@@ -236,7 +322,10 @@ public final class CobbleAuthConfig {
                 parseEnumString(props, "proxy_forwarding", def.proxyForwarding(), Set.of("off", "verify"), log),
                 props.getProperty("proxy_public_key", def.proxyPublicKey()).trim(),
                 parseIntInRange(props, "proxy_max_skew_seconds", def.proxyMaxSkewSeconds(), 5, 300, log),
-                parseBoolean(props, "notify_enrollments_in_chat", def.notifyEnrollmentsInChat(), log));
+                parseBoolean(props, "notify_enrollments_in_chat", def.notifyEnrollmentsInChat(), log),
+                parseIntInRange(props, "min_protocol", def.minProtocol(), 1, HandshakeWire.MAX_PROTOCOL_VERSION, log),
+                props.getProperty("download_url", def.downloadUrl()).trim(),
+                parseBoolean(props, "status_beacon", def.statusBeacon(), log));
     }
 
     private static Properties defaultProperties() {
@@ -264,7 +353,6 @@ public final class CobbleAuthConfig {
         defaults.setProperty("login_timeout_seconds", Integer.toString(d.loginTimeoutSeconds()));
         defaults.setProperty("geoip_anomaly_alerts", Boolean.toString(d.geoipAnomalyAlerts()));
         defaults.setProperty("transport_encryption", Boolean.toString(d.transportEncryption()));
-        defaults.setProperty("experimental_e2e_chat", Boolean.toString(d.experimentalE2eChat()));
         defaults.setProperty("metrics_enabled", Boolean.toString(d.metricsEnabled()));
         defaults.setProperty("metrics_prometheus_port", Integer.toString(d.metricsPrometheusPort()));
         defaults.setProperty("webhook_url", d.webhookUrl());
@@ -278,6 +366,9 @@ public final class CobbleAuthConfig {
         defaults.setProperty("proxy_public_key", d.proxyPublicKey());
         defaults.setProperty("proxy_max_skew_seconds", Integer.toString(d.proxyMaxSkewSeconds()));
         defaults.setProperty("notify_enrollments_in_chat", Boolean.toString(d.notifyEnrollmentsInChat()));
+        defaults.setProperty("min_protocol", Integer.toString(d.minProtocol()));
+        defaults.setProperty("download_url", d.downloadUrl());
+        defaults.setProperty("status_beacon", Boolean.toString(d.statusBeacon()));
         return defaults;
     }
 

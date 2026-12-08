@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-08
+
+### Added
+
+- **CAKE ("CobbleAuth Key Exchange") Suite over Port `25565`:**
+  - **Signed Whitelist Invites (`InviteTokens`, `/cawhitelist invite [uses] [hours]`):** Servers generate Ed25519-signed single- or multi-use invite links (`<host>#cobbleauth=<fp>&invite=<token>` / `cobbleauth://pin?...&invite=<token>`) with `list` / `revoke`, automatically pinning the server identity and whitelisting new invited players inside the login handshake (`CAP_INVITE_TOKEN`) without opening extra ports.
+  - **Live New-PC Device Linking (`DeviceLinkCodes`, `CobbleAuthDeviceLinkScreen`):** Added 5-minute 6-character pairing codes (`/cobbleauth mydevices link`, `/cobbleauth devices <player> link`), online `[Allow Next Device Once]` alerts (`/cobbleauth mydevices allow-once`), and an interactive disconnect screen on `unknown_key` supporting pairing codes and backup recovery codes (`CAP_LINK_CODE`).
+  - **Multiplayer HTTPS Authenticity Padlock (`StatusBeacon`, `status_beacon=true`):** Servers embed an Ed25519-signed status beacon inside `ClientboundStatusResponsePacket` JSON (ignored cleanly by vanilla clients); modded clients verify against saved pins and render status padlocks (`Verified`, `Protected`, `Update Required`, `Key Mismatch`) with localized tooltips next to ping bars.
+- **Shared Per-PC Identity Vault (`vault_scope=shared|instance`):**
+  - Client keys and server pins now default to a shared per-PC folder (`%APPDATA%\CobbleAuth` on Windows, `~/Library/Application Support/CobbleAuth` on macOS, `$XDG_DATA_HOME/cobbleauth` / `~/.local/share/cobbleauth` on Linux) so players switch Prism/Modrinth/modpack instances without re-enrolling every launch, with safe legacy migration and automatic fallback to instance `config/` when unwritable.
+- **Protocol Version Negotiation, Version Mismatch UI & 100% Crowdin GUI Localization:**
+  - Added frozen header-first `ProtocolHeader` framing (`0x43415631`, `minProtocol`, `maxProtocol`, `modVersion`, `downloadUrl`, `capabilities`) across `Challenge`, `Proof`, and `AuthResult`, server `min_protocol` / `download_url`, `upgrade_required`, interactive `CobbleAuthVersionMismatchScreen`, `crowdin.yml`, and full `cobbleauth.gui.*` localization across all 6 bundled locales (`en_us`, `es_es`, `pt_br`, `vi_vn`, `id_id`, `ru_ru`).
+- **Vanilla-Style `/cawhitelist` & Renovated `/cobbleauth` UX:**
+  - Switched `[CobbleAuth]` branding to a green gradient and renovated `/cawhitelist` (`commands.whitelist.*` localization, online-player `add` suggestions, single-line clickable `status` & `list`) and `/cobbleauth` menus/outputs (`Mode` badges, relative timestamps, tab completions, and `/cobbleauth alerts [on|off]` with `notify_enrollments_in_chat=false` by default).
+
+### Changed
+
+- **Transport Cipher & Cleanup:** `NettyTransportCipher.Encoder` and `Decoder` now reuse a per-handler `AES/GCM/NoPadding` `Cipher` instance (`TransportCrypto.newAesGcmCipher()`), Fabric/NeoForge handshake adapters share `LoginProfileHelper` / `ServerHandshakeLogic` helpers cleanly, and removed the unwired `ExperimentalEncryptedChat` module (`experimental_e2e_chat` legacy property remains safely ignored on upgrade).
+
 ## [1.0.0] - 2026-12-06 (CobbleAuth 1)
 
 ### Added

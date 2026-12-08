@@ -1,7 +1,9 @@
 package dev.cobbleauth.fabric.client;
 
 //? if fabric {
+import dev.cobbleauth.client.CobbleAuthDeviceLinkScreen;
 import dev.cobbleauth.client.CobbleAuthPinMismatchScreen;
+import dev.cobbleauth.client.CobbleAuthVersionMismatchScreen;
 import dev.cobbleauth.client.ScreenCompat;
 import dev.cobbleauth.common.ClientHandshakeLogic;
 import dev.cobbleauth.common.CobbleAuth;
@@ -19,13 +21,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.client.networking.v1.ClientLoginNetworking;
 import net.fabricmc.fabric.mixin.networking.client.accessor.ClientHandshakePacketListenerImplAccessor;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ConnectScreen;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -50,11 +46,24 @@ public final class ClientHandshake {
                     ClientHandshakeLogic.ChallengeOutcome outcome = ClientHandshakeLogic.processChallenge(
                             data, currentServer != null ? currentServer.ip : null, remoteAddr);
                     if (!outcome.ok()) {
-                        disconnect(connection, outcome.errorMessage());
-                        if (outcome.pinMismatch()) {
-                            showMismatchScreen(client, currentServer, outcome.pinKey(),
-                                    outcome.expectedPin(), outcome.receivedPin());
+                        if (outcome.versionMismatch()) {
+                            CobbleAuthVersionMismatchScreen.showOnDisconnect(
+                                    client,
+                                    connection,
+                                    currentServer,
+                                    outcome.serverHeader(),
+                                    outcome.clientTooOld(),
+                                    false);
+                        } else if (outcome.pinMismatch()) {
+                            CobbleAuthPinMismatchScreen.showOnDisconnect(
+                                    client,
+                                    connection,
+                                    currentServer,
+                                    outcome.pinKey(),
+                                    outcome.expectedPin(),
+                                    outcome.receivedPin());
                         }
+                        disconnect(connection, outcome.errorMessage());
                         return null;
                     }
                     if (connection != null && outcome.pendingTransportKeys() != null) {
@@ -72,6 +81,31 @@ public final class ClientHandshake {
                                 "Authentication result: " + (result.accepted()
                                         ? "accepted"
                                         : "rejected (" + result.reason() + ")"));
+                        if (!result.accepted()
+                                && ("upgrade_required".equals(result.reason())
+                                        || "client_outdated".equals(result.reason()))) {
+                            CobbleAuthVersionMismatchScreen.showOnDisconnect(
+                                    client,
+                                    connection,
+                                    client.getCurrentServer(),
+                                    result.header(),
+                                    true,
+                                    "client_outdated".equals(result.reason()));
+                            disconnect(connection, "[CobbleAuth] Client update required");
+                            return CompletableFuture.completedFuture(new FriendlyByteBuf(Unpooled.buffer()));
+                        }
+                        if (!result.accepted()
+                                && ("unknown_key".equals(result.reason())
+                                        || "link_invalid".equals(result.reason())
+                                        || "link_expired".equals(result.reason()))) {
+                            CobbleAuthDeviceLinkScreen.showOnDisconnect(
+                                    client,
+                                    connection,
+                                    client.getCurrentServer(),
+                                    result.reason());
+                            disconnect(connection, "[CobbleAuth] Device link required");
+                            return CompletableFuture.completedFuture(new FriendlyByteBuf(Unpooled.buffer()));
+                        }
                         TransportCrypto.SessionKeys keys = connection != null ? PENDING_TRANSPORT.remove(connection) : null;
                         if (result.accepted() && result.transportEncryption() && keys != null) {
                             Channel channel = ((ConnectionAccessor) (Object) connection).cobbleauth$getChannel();
@@ -94,31 +128,6 @@ public final class ClientHandshake {
         if (connection != null) {
             connection.disconnect(Component.literal(message));
         }
-    }
-
-    private static void showMismatchScreen(
-            Minecraft client,
-            ServerData currentServer,
-            String pinKey,
-            String expected,
-            String received) {
-        if (client == null) {
-            return;
-        }
-        client.execute(() -> {
-            Screen fallbackParent = new JoinMultiplayerScreen(new TitleScreen());
-            Runnable reconnect = currentServer == null
-                    ? null
-                    : () -> ConnectScreen.startConnecting(
-                            fallbackParent,
-                            client,
-                            ServerAddress.parseString(currentServer.ip),
-                            currentServer,
-                            false,
-                            null);
-            ScreenCompat.setScreen(client, new CobbleAuthPinMismatchScreen(
-                    fallbackParent, pinKey, expected, received, reconnect));
-        });
     }
 }
 //?}

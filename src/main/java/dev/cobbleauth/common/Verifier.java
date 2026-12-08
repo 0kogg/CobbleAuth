@@ -14,17 +14,26 @@ import java.util.UUID;
 public final class Verifier {
     private static final int WEBHOOK_BURST_THRESHOLD = 6;
 
-    public record Result(boolean accepted, String reason, Accounts.Account account, boolean newlyEnrolled) {
+    public record Result(
+            boolean accepted, String reason, Accounts.Account account, boolean newlyEnrolled, boolean inviteRedeemed) {
+        public Result(boolean accepted, String reason, Accounts.Account account, boolean newlyEnrolled) {
+            this(accepted, reason, account, newlyEnrolled, false);
+        }
+
         public static Result ok(Accounts.Account account) {
-            return new Result(true, "ok", account, false);
+            return new Result(true, "ok", account, false, false);
         }
 
         public static Result okEnrolled(Accounts.Account account) {
-            return new Result(true, "ok", account, true);
+            return new Result(true, "ok", account, true, false);
+        }
+
+        public static Result okInvited(Accounts.Account account) {
+            return new Result(true, "ok", account, true, true);
         }
 
         public static Result denied(String reason) {
-            return new Result(false, reason, null, false);
+            return new Result(false, reason, null, false, false);
         }
     }
 
@@ -39,6 +48,18 @@ public final class Verifier {
     public static Result verify(
             String ip, String name, String encodedPublicKey,
             byte[] signature, byte[] transcript, String nonce) {
+        return verify(ip, name, encodedPublicKey, signature, transcript, nonce, "", "");
+    }
+
+    public static Result verify(
+            String ip,
+            String name,
+            String encodedPublicKey,
+            byte[] signature,
+            byte[] transcript,
+            String nonce,
+            String inviteToken,
+            String linkCode) {
         if (!CobbleAuth.limiter().allow(ip)) {
             CobbleAuth.stats().recordRateLimited();
             CobbleAuth.webhooks().notifyBruteForceBurst(ip, CobbleAuth.limiter().recentFailures(ip));
@@ -53,6 +74,10 @@ public final class Verifier {
         Accounts.Account account = CobbleAuth.accounts().byPublicKey(encodedPublicKey).orElse(null);
         boolean enrolling = false;
         boolean autoEnroll = false;
+        boolean redeemingInvite = false;
+        boolean linkingWithCode = false;
+        boolean linkingWithRecovery = false;
+
         if (account == null) {
             Accounts.Account candidate = CobbleAuth.accounts().byCurrentName(name).orElse(null);
             if (candidate == null) {
@@ -63,8 +88,21 @@ public final class Verifier {
                 }
                 String blockReason = CobbleAuth.autoEnrollBlockReason(name);
                 if (blockReason != null) {
-                    recordFailure(ip, name);
-                    return deny(name, ip, blockReason);
+                    if ("not_whitelisted".equals(blockReason)
+                            && inviteToken != null
+                            && !inviteToken.isBlank()
+                            && CobbleAuth.inviteTokens() != null) {
+                        InviteTokens.ValidationResult inviteCheck = CobbleAuth.inviteTokens()
+                                .checkValid(CobbleAuth.serverPublicKey(), inviteToken);
+                        if (!inviteCheck.valid()) {
+                            recordFailure(ip, name);
+                            return deny(name, ip, inviteCheck.reasonCode());
+                        }
+                        redeemingInvite = true;
+                    } else {
+                        recordFailure(ip, name);
+                        return deny(name, ip, blockReason);
+                    }
                 }
                 if (!CobbleAuth.allowEnrollmentForIp(ip)) {
                     recordFailure(ip, name);
@@ -78,8 +116,24 @@ public final class Verifier {
                     return deny(name, ip, "invalid_mode");
                 }
                 if (!candidate.publicKeys.isEmpty() && !candidate.allowNextDeviceEnroll) {
-                    recordFailure(ip, name);
-                    return deny(name, ip, "unknown_key");
+                    if (linkCode == null || linkCode.isBlank()) {
+                        recordFailure(ip, name);
+                        CobbleAuth.notifyUnknownKeyAttempt(candidate.name, ip);
+                        return deny(name, ip, "unknown_key");
+                    }
+                    DeviceLinkCodes.CheckStatus codeStatus =
+                            CobbleAuth.deviceLinkCodes().check(linkCode, candidate.internalId);
+                    if (codeStatus == DeviceLinkCodes.CheckStatus.VALID) {
+                        linkingWithCode = true;
+                    } else if (CobbleAuth.accounts().matchesRecoveryCode(candidate, linkCode)) {
+                        linkingWithRecovery = true;
+                    } else {
+                        recordFailure(ip, name);
+                        String err = codeStatus == DeviceLinkCodes.CheckStatus.EXPIRED
+                                ? "link_expired"
+                                : "link_invalid";
+                        return deny(name, ip, err);
+                    }
                 }
                 int maxDevices = CobbleAuth.maxDevicesPerAccount();
                 if (maxDevices > 0 && candidate.publicKeys.size() >= maxDevices) {
@@ -131,6 +185,19 @@ public final class Verifier {
 
         String fp = Crypto.fingerprint(publicKey);
         if (autoEnroll) {
+            if (redeemingInvite) {
+                InviteTokens.ValidationResult redeemed =
+                        CobbleAuth.inviteTokens().redeem(CobbleAuth.serverPublicKey(), inviteToken);
+                if (!redeemed.valid()) {
+                    recordFailure(ip, name);
+                    return deny(name, ip, redeemed.reasonCode());
+                }
+                CobbleAuth.audit().record(
+                        "invite_redeemed",
+                        redeemed.record().id(),
+                        name,
+                        "uses=" + redeemed.record().usedCount() + "/" + redeemed.record().maxUses() + " ip=" + ip);
+            }
             try {
                 String offlineUuid = UUID.nameUUIDFromBytes(
                         ("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8)).toString();
@@ -149,11 +216,22 @@ public final class Verifier {
             }
         } else if (enrolling) {
             try {
+                if (linkingWithCode && !CobbleAuth.deviceLinkCodes().consume(linkCode, account.internalId)) {
+                    recordFailure(ip, name);
+                    return deny(name, ip, "link_invalid");
+                }
+                if (linkingWithRecovery && !CobbleAuth.accounts().consumeRecoveryCode(account, linkCode)) {
+                    recordFailure(ip, name);
+                    return deny(name, ip, "link_invalid");
+                }
                 account.allowNextDeviceEnroll = false;
                 CobbleAuth.accounts().addKey(account, encodedPublicKey);
                 CobbleAuth.stats().recordEnrollment();
-                CobbleAuth.audit().record("enroll_key", account.internalId, name,
-                        "fp=" + fp + " ip=" + ip);
+                String action = (linkingWithCode || linkingWithRecovery) ? "device_linked" : "enroll_key";
+                String detail = linkingWithCode
+                        ? "via=pairing_code fp=" + fp + " ip=" + ip
+                        : (linkingWithRecovery ? "via=recovery_code fp=" + fp + " ip=" + ip : "fp=" + fp + " ip=" + ip);
+                CobbleAuth.audit().record(action, account.internalId, name, detail);
                 CobbleAuthApi.fireKeyEnrolled(new KeyEnrolled(
                         account.internalId, account.name, account.profileUuid, fp, ip, false, Instant.now()));
                 CobbleAuth.webhooks().notifyEnrollment(account.name, "KEY", fp, ip);
@@ -195,6 +273,9 @@ public final class Verifier {
         CobbleAuthApi.fireAuthSucceeded(new AuthSucceeded(
                 account.internalId, account.name, account.profileUuid,
                 account.mode.name(), fp, ip, Instant.now()));
+        if (redeemingInvite) {
+            return Result.okInvited(account);
+        }
         return (autoEnroll || enrolling) ? Result.okEnrolled(account) : Result.ok(account);
     }
 
@@ -286,6 +367,18 @@ public final class Verifier {
                     "This username belongs to a Bedrock (Floodgate) account.\nSolution:\nJoin from Bedrock Edition, or rename your Java username in your launcher.");
             case "client_outdated" -> Localization.get("cobbleauth.kick.client_outdated",
                     "Your CobbleAuth client mod is outdated or hides its version.\nSolution:\nUpdate your CobbleAuth client mod and enable client version reporting, then rejoin.");
+            case "upgrade_required" -> Localization.get("cobbleauth.kick.upgrade_required",
+                    "Your CobbleAuth mod version is incompatible with this server.\nSolution:\nUpdate your CobbleAuth mod in your launcher/modpack, then rejoin.");
+            case "invite_invalid" -> Localization.get("cobbleauth.kick.invite_invalid",
+                    "This server invite link is invalid or was revoked.\nSolution:\nAsk a server operator for a fresh /cawhitelist invite link.");
+            case "invite_expired" -> Localization.get("cobbleauth.kick.invite_expired",
+                    "This server invite link has expired.\nSolution:\nAsk a server operator for a new /cawhitelist invite link.");
+            case "invite_exhausted" -> Localization.get("cobbleauth.kick.invite_exhausted",
+                    "This server invite link has already reached its maximum uses.\nSolution:\nAsk a server operator for another /cawhitelist invite link.");
+            case "link_invalid" -> Localization.get("cobbleauth.kick.link_invalid",
+                    "The pairing or recovery code entered is invalid.\nSolution:\nCheck the code from /cobbleauth mydevices link (or recovery) and try again.");
+            case "link_expired" -> Localization.get("cobbleauth.kick.link_expired",
+                    "That 5-minute device pairing code has expired.\nSolution:\nGenerate a fresh code with /cobbleauth mydevices link and try again.");
             case "replay", "challenge_mismatch", "bad_signature", "invalid_key", "malformed_proof" ->
                 Localization.get("cobbleauth.kick.auth_failed",
                         "Key authentication failed.\nSolution:\nRejoin to try again, and make sure your CobbleAuth client mod is up to date.");
@@ -294,5 +387,16 @@ public final class Verifier {
             default -> Localization.format("cobbleauth.kick.default",
                     "Authentication failed. (%s)", reason);
         };
+    }
+
+    /** Formats a player-facing version kick text including required version and download URL. */
+    public static String versionKickText(String reasonCode) {
+        String base = kickText(reasonCode);
+        if (!CobbleAuth.redactKickReasons()
+                && ("upgrade_required".equals(reasonCode) || "client_outdated".equals(reasonCode))) {
+            return base + "\nRequired: CobbleAuth " + CobbleAuth.VERSION
+                    + " (protocol " + CobbleAuth.minProtocol() + "+)\nDownload: " + CobbleAuth.downloadUrl();
+        }
+        return base;
     }
 }

@@ -12,6 +12,7 @@ import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -28,6 +29,7 @@ public final class ClientKeystore {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private static Path baseConfigDirectory;
+    private static Path vaultDirectory;
     private static Path keyFile;
     private static Path publicFile;
     private static Path pinFile;
@@ -37,7 +39,10 @@ public final class ClientKeystore {
     private static boolean encryptedOnDisk;
     private static boolean osKeyringBacked;
     private static boolean manualModeActive;
+    private static boolean sharedVaultActive;
+    private static boolean sharedVaultFallbackActive;
     private static boolean locked;
+    private static volatile Path sharedVaultOverrideForTest;
     private static OsKeyring.Detection keyringDetection =
             new OsKeyring.Detection(OsKeyring.Kind.NONE, "Not probed yet");
     private static Properties pins;
@@ -45,12 +50,21 @@ public final class ClientKeystore {
     private ClientKeystore() {
     }
 
+    static void setSharedVaultOverrideForTest(Path override) {
+        sharedVaultOverrideForTest = override;
+    }
+
     public static void init(Path configDirectory) {
         initInternal(configDirectory, passphrase(), ClientConfig.values());
     }
 
     static synchronized void init(Path configDirectory, char[] passphrase) {
-        initInternal(configDirectory, passphrase, ClientConfig.Values.defaults().withKeystoreMode(ClientConfig.KeystoreMode.MANUAL));
+        initInternal(
+                configDirectory,
+                passphrase,
+                ClientConfig.Values.defaults()
+                        .withVaultScope(ClientConfig.VaultScope.INSTANCE)
+                        .withKeystoreMode(ClientConfig.KeystoreMode.MANUAL));
     }
 
     static synchronized void initWithConfig(
@@ -69,12 +83,13 @@ public final class ClientKeystore {
         try {
             Files.createDirectories(configDirectory);
             baseConfigDirectory = configDirectory;
-            pinFile = configDirectory.resolve("servers.properties");
             privateKey = null;
             encodedPublicKey = null;
             encryptedKeyMaterial = null;
             encryptedOnDisk = false;
             osKeyringBacked = false;
+            sharedVaultActive = false;
+            sharedVaultFallbackActive = false;
             locked = false;
 
             ClientConfig.Values effectiveCfg = cfg != null ? cfg : ClientConfig.Values.defaults();
@@ -82,7 +97,18 @@ public final class ClientKeystore {
             manualModeActive = mode == ClientConfig.KeystoreMode.MANUAL;
             keyringDetection = OsKeyring.detect();
 
-            Path[] resolvedPaths = resolveKeyPaths(configDirectory, effectiveCfg);
+            Path effectiveVaultDir = resolveActiveVaultDir(configDirectory, effectiveCfg);
+            vaultDirectory = effectiveVaultDir;
+            boolean sharedKeysAllowed = mode != ClientConfig.KeystoreMode.GAME_FOLDER
+                    && mode != ClientConfig.KeystoreMode.MANUAL;
+            sharedVaultActive = sharedKeysAllowed && !effectiveVaultDir.equals(configDirectory);
+
+            if (!effectiveVaultDir.equals(configDirectory)) {
+                migrateLegacyVaultFiles(configDirectory, effectiveVaultDir, sharedKeysAllowed);
+            }
+
+            pinFile = effectiveVaultDir.resolve("servers.properties");
+            Path[] resolvedPaths = resolveKeyPaths(configDirectory, effectiveVaultDir, effectiveCfg);
             keyFile = resolvedPaths[0];
             publicFile = resolvedPaths[1];
             if (keyFile.getParent() != null) {
@@ -91,6 +117,7 @@ public final class ClientKeystore {
 
             boolean allowKeyring = mode == ClientConfig.KeystoreMode.AUTO
                     || mode == ClientConfig.KeystoreMode.OS_KEYRING;
+            Path keyringDir = keyringDirectory();
 
             if (mode == ClientConfig.KeystoreMode.GAME_FOLDER && keyFile.getParent() != null) {
                 Path notice = keyFile.getParent().resolve("DO_NOT_COPY_OR_SHARE.txt");
@@ -117,8 +144,8 @@ public final class ClientKeystore {
                         String decrypted = KeystoreCrypto.decrypt(stored, passphrase);
                         privateKey = Crypto.decodePrivateKey(decrypted);
                         locked = false;
-                    } else if (tryKeyringDecrypt) {
-                        Optional<String> secret = OsKeyring.loadSecret(configDirectory);
+                    } else if (tryKeyringDecrypt && keyringDir != null) {
+                        Optional<String> secret = OsKeyring.loadSecret(keyringDir);
                         if (secret.isPresent()) {
                             try {
                                 String decrypted = KeystoreCrypto.decrypt(stored, secret.get().toCharArray());
@@ -138,8 +165,8 @@ public final class ClientKeystore {
                     }
                 } else {
                     privateKey = Crypto.decodePrivateKey(stored);
-                    if (allowKeyring && keyringDetection.available()) {
-                        wrapWithOsKeyring(configDirectory, stored);
+                    if (allowKeyring && keyringDetection.available() && keyringDir != null) {
+                        wrapWithOsKeyring(keyringDir, stored);
                     }
                 }
             } else {
@@ -151,9 +178,9 @@ public final class ClientKeystore {
                     stored = KeystoreCrypto.encrypt(stored, passphrase);
                     encryptedOnDisk = true;
                     encryptedKeyMaterial = stored;
-                } else if (allowKeyring && keyringDetection.available()) {
+                } else if (allowKeyring && keyringDetection.available() && keyringDir != null) {
                     String secret = generateKeyringSecret();
-                    if (OsKeyring.storeSecret(configDirectory, secret)) {
+                    if (OsKeyring.storeSecret(keyringDir, secret)) {
                         stored = KeystoreCrypto.encrypt(stored, secret.toCharArray());
                         encryptedOnDisk = true;
                         encryptedKeyMaterial = stored;
@@ -176,7 +203,134 @@ public final class ClientKeystore {
         }
     }
 
-    private static Path[] resolveKeyPaths(Path configDir, ClientConfig.Values cfg) {
+    /** Returns the OS-standard per-user shared CobbleAuth vault directory. */
+    public static Path defaultSharedVaultDirectory() {
+        return resolveSharedVaultDirectory(
+                System.getProperty("os.name"),
+                System.getenv("APPDATA"),
+                System.getProperty("user.home"),
+                System.getenv("XDG_DATA_HOME"),
+                System.getProperty("cobbleauth.shared.vault"));
+    }
+
+    static Path resolveSharedVaultDirectory(
+            String osName, String appData, String userHome, String xdgDataHome, String explicitOverride) {
+        if (explicitOverride != null && !explicitOverride.isBlank()) {
+            return Path.of(explicitOverride.trim()).toAbsolutePath().normalize();
+        }
+        String home = (userHome == null || userHome.isBlank()) ? "." : userHome.trim();
+        String os = osName == null ? "" : osName.toLowerCase(Locale.ROOT);
+        if (os.contains("win")) {
+            if (appData != null && !appData.isBlank()) {
+                return Path.of(appData.trim(), "CobbleAuth").toAbsolutePath().normalize();
+            }
+            return Path.of(home, "AppData", "Roaming", "CobbleAuth").toAbsolutePath().normalize();
+        }
+        if (os.contains("mac")) {
+            return Path.of(home, "Library", "Application Support", "CobbleAuth").toAbsolutePath().normalize();
+        }
+        if (xdgDataHome != null && !xdgDataHome.isBlank()) {
+            return Path.of(xdgDataHome.trim(), "cobbleauth").toAbsolutePath().normalize();
+        }
+        return Path.of(home, ".local", "share", "cobbleauth").toAbsolutePath().normalize();
+    }
+
+    private static Path resolveActiveVaultDir(Path configDir, ClientConfig.Values cfg) {
+        if (cfg.vaultScope() != ClientConfig.VaultScope.SHARED) {
+            return configDir;
+        }
+        Path candidate = sharedVaultOverrideForTest != null
+                ? sharedVaultOverrideForTest
+                : defaultSharedVaultDirectory();
+        if (candidate != null && isWritableDirectory(candidate)) {
+            return candidate;
+        }
+        sharedVaultFallbackActive = true;
+        CobbleAuth.LOGGER.log(System.Logger.Level.WARNING,
+                "Shared PC keystore vault is unavailable/unwritable at " + candidate
+                        + "; falling back to instance directory " + configDir);
+        return configDir;
+    }
+
+    private static boolean isWritableDirectory(Path candidate) {
+        try {
+            Files.createDirectories(candidate);
+            if (!Files.isDirectory(candidate)) {
+                return false;
+            }
+            Path probe = Files.createTempFile(candidate, ".cobbleauth-probe-", ".tmp");
+            Files.deleteIfExists(probe);
+            return true;
+        } catch (IOException | SecurityException e) {
+            return false;
+        }
+    }
+
+    private static void migrateLegacyVaultFiles(Path legacyDir, Path sharedDir, boolean migrateKeys) {
+        try {
+            Path sharedKey = sharedDir.resolve("client.key");
+            Path sharedPub = sharedDir.resolve("client.pub");
+            Path legacyKey = legacyDir.resolve("client.key");
+            Path legacyPub = legacyDir.resolve("client.pub");
+
+            if (migrateKeys && Files.exists(legacyKey) && Files.exists(legacyPub)) {
+                if (!Files.exists(sharedKey) && !Files.exists(sharedPub)) {
+                    byte[] keyBytes = Files.readAllBytes(legacyKey);
+                    String rawKey = new String(keyBytes, StandardCharsets.UTF_8).trim();
+                    if (KeystoreCrypto.isEncrypted(rawKey) && keyringDetection.available()) {
+                        Optional<String> legacySecret = OsKeyring.loadSecret(legacyDir);
+                        if (legacySecret.isPresent()) {
+                            try {
+                                String plaintext = KeystoreCrypto.decrypt(
+                                        rawKey, legacySecret.get().toCharArray());
+                                String nextSecret = generateKeyringSecret();
+                                if (OsKeyring.storeSecret(sharedDir, nextSecret)) {
+                                    keyBytes = KeystoreCrypto.encrypt(plaintext, nextSecret.toCharArray())
+                                            .getBytes(StandardCharsets.UTF_8);
+                                } else {
+                                    keyBytes = plaintext.getBytes(StandardCharsets.UTF_8);
+                                }
+                            } catch (GeneralSecurityException ignored) {
+                                // Keep raw passphrase-encrypted material unchanged
+                            }
+                        }
+                    }
+                    StorageFiles.writeAtomic(sharedKey, keyBytes, true);
+                    StorageFiles.writeAtomic(sharedPub, Files.readAllBytes(legacyPub), false);
+                    CobbleAuth.LOGGER.log(System.Logger.Level.INFO,
+                            "Migrated legacy instance keypair into shared PC vault: " + sharedDir);
+                } else if (Files.exists(sharedPub)) {
+                    String legacyPubStr = Files.readString(legacyPub, StandardCharsets.UTF_8).trim();
+                    String sharedPubStr = Files.readString(sharedPub, StandardCharsets.UTF_8).trim();
+                    if (!legacyPubStr.equals(sharedPubStr)) {
+                        CobbleAuth.LOGGER.log(System.Logger.Level.INFO,
+                                "Instance config contains a separate legacy keypair; using shared PC vault identity at "
+                                        + sharedDir);
+                    }
+                }
+            }
+
+            Path sharedPins = sharedDir.resolve("servers.properties");
+            Path legacyPins = legacyDir.resolve("servers.properties");
+            if (!Files.exists(sharedPins) && Files.exists(legacyPins)) {
+                StorageFiles.writeAtomic(sharedPins, Files.readAllBytes(legacyPins), false);
+                CobbleAuth.LOGGER.log(System.Logger.Level.INFO,
+                        "Migrated legacy server pins into shared PC vault: " + sharedPins);
+            }
+        } catch (IOException e) {
+            CobbleAuth.LOGGER.log(System.Logger.Level.WARNING,
+                    "Legacy keystore vault migration skipped: " + e.getMessage());
+        }
+    }
+
+    private static Path keyringDirectory() {
+        if (keyFile != null && keyFile.getParent() != null) {
+            return keyFile.getParent();
+        }
+        return vaultDirectory != null ? vaultDirectory : baseConfigDirectory;
+    }
+
+    private static Path[] resolveKeyPaths(Path configDir, Path effectiveVaultDir, ClientConfig.Values cfg) {
         if (cfg.keystoreMode() == ClientConfig.KeystoreMode.GAME_FOLDER) {
             Path gameDir = configDir.toAbsolutePath().normalize().getParent();
             if (gameDir == null) {
@@ -188,7 +342,7 @@ public final class ClientKeystore {
         if (cfg.keystoreMode() != ClientConfig.KeystoreMode.MANUAL
                 || cfg.manualKeystorePath() == null
                 || cfg.manualKeystorePath().isBlank()) {
-            return new Path[] { configDir.resolve("client.key"), configDir.resolve("client.pub") };
+            return new Path[] { effectiveVaultDir.resolve("client.key"), effectiveVaultDir.resolve("client.pub") };
         }
         Path custom = Path.of(cfg.manualKeystorePath().trim());
         if (!custom.isAbsolute()) {
@@ -258,24 +412,41 @@ public final class ClientKeystore {
         return keyFile == null ? "" : keyFile.toAbsolutePath().normalize().toString();
     }
 
+    public static synchronized boolean isSharedVaultActive() {
+        return sharedVaultActive;
+    }
+
+    public static synchronized boolean isSharedVaultFallback() {
+        return sharedVaultFallbackActive;
+    }
+
+    public static synchronized Path vaultDirectory() {
+        return vaultDirectory;
+    }
+
+    public static synchronized String pinFilePathString() {
+        return pinFile == null ? "" : pinFile.toAbsolutePath().normalize().toString();
+    }
+
     public static synchronized String activeStorageLabel() {
+        String base;
         if (osKeyringBacked) {
-            return keyringDetection.available() ? keyringDetection.kind().displayName() : "OS Keyring";
-        }
-        if (ClientConfig.values().keystoreMode() == ClientConfig.KeystoreMode.GAME_FOLDER) {
+            base = keyringDetection.available() ? keyringDetection.kind().displayName() : "OS Keyring";
+        } else if (ClientConfig.values().keystoreMode() == ClientConfig.KeystoreMode.GAME_FOLDER) {
             return encryptedOnDisk ? "Game Folder (Passphrase)" : "Game Folder (DoNotCopy)";
-        }
-        if (manualModeActive) {
+        } else if (manualModeActive) {
             return encryptedOnDisk ? "Manual File (Passphrase)" : "Manual File";
+        } else if (encryptedOnDisk) {
+            base = "Passphrase File";
+        } else {
+            base = "Local File";
         }
-        if (encryptedOnDisk) {
-            return "Passphrase File";
-        }
-        return "Local File";
+        return sharedVaultActive ? "Shared Vault (" + base + ")" : base;
     }
 
     public static synchronized boolean tryUnlockWithOsKeyring() {
-        if (!locked || baseConfigDirectory == null || encryptedKeyMaterial == null) {
+        Path keyringDir = keyringDirectory();
+        if (!locked || keyringDir == null || encryptedKeyMaterial == null) {
             return !locked;
         }
         OsKeyring.Detection det = OsKeyring.detect();
@@ -283,7 +454,7 @@ public final class ClientKeystore {
         if (!det.available()) {
             return false;
         }
-        Optional<String> secret = OsKeyring.loadSecret(baseConfigDirectory);
+        Optional<String> secret = OsKeyring.loadSecret(keyringDir);
         if (secret.isEmpty()) {
             return false;
         }
@@ -362,8 +533,9 @@ public final class ClientKeystore {
         }
         String encrypted = KeystoreCrypto.encrypt(Crypto.encode(privateKey), newPassphrase);
         StorageFiles.writeAtomic(keyFile, encrypted.getBytes(StandardCharsets.UTF_8), true);
-        if (osKeyringBacked && baseConfigDirectory != null) {
-            OsKeyring.deleteSecret(baseConfigDirectory);
+        Path keyringDir = keyringDirectory();
+        if (osKeyringBacked && keyringDir != null) {
+            OsKeyring.deleteSecret(keyringDir);
             osKeyringBacked = false;
         }
         encryptedOnDisk = true;
@@ -492,17 +664,18 @@ public final class ClientKeystore {
         boolean allowKeyring = mode == ClientConfig.KeystoreMode.AUTO
                 || mode == ClientConfig.KeystoreMode.OS_KEYRING;
 
+        Path keyringDir = keyringDirectory();
         if (effectivePass != null && effectivePass.length > 0) {
             stored = KeystoreCrypto.encrypt(encodedPriv, effectivePass);
             nextEncrypted = true;
             nextEncryptedMaterial = stored;
-            if (osKeyringBacked && baseConfigDirectory != null) {
-                OsKeyring.deleteSecret(baseConfigDirectory);
+            if (osKeyringBacked && keyringDir != null) {
+                OsKeyring.deleteSecret(keyringDir);
             }
-        } else if (allowKeyring && keyringDetection.available() && baseConfigDirectory != null) {
-            Optional<String> existingSecret = OsKeyring.loadSecret(baseConfigDirectory);
+        } else if (allowKeyring && keyringDetection.available() && keyringDir != null) {
+            Optional<String> existingSecret = OsKeyring.loadSecret(keyringDir);
             String secret = existingSecret.orElseGet(ClientKeystore::generateKeyringSecret);
-            if (existingSecret.isPresent() || OsKeyring.storeSecret(baseConfigDirectory, secret)) {
+            if (existingSecret.isPresent() || OsKeyring.storeSecret(keyringDir, secret)) {
                 stored = KeystoreCrypto.encrypt(encodedPriv, secret.toCharArray());
                 nextEncrypted = true;
                 nextOsKeyring = true;

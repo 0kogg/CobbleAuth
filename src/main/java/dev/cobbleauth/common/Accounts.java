@@ -359,21 +359,14 @@ public final class Accounts {
         return Collections.unmodifiableList(plaintext);
     }
 
+    /** Non-consuming check whether {@code rawCode} matches one of {@code account}'s unused recovery codes. */
+    public synchronized boolean matchesRecoveryCode(Account account, String rawCode) {
+        return findRecoveryCodeIndex(account, rawCode) >= 0;
+    }
+
     /** Verifies and consumes a single-use recovery code, enabling next-device enrollment on success. */
     public synchronized boolean consumeRecoveryCode(Account account, String rawCode) throws IOException {
-        String candidateHash = hashRecoveryCode(rawCode);
-        if (candidateHash == null || account == null || account.recoveryHashes.isEmpty()) {
-            return false;
-        }
-        byte[] candidateBytes = candidateHash.getBytes(StandardCharsets.UTF_8);
-        int matchedIndex = -1;
-        for (int i = 0; i < account.recoveryHashes.size(); i++) {
-            byte[] storedBytes = account.recoveryHashes.get(i).getBytes(StandardCharsets.UTF_8);
-            if (MessageDigest.isEqual(candidateBytes, storedBytes)) {
-                matchedIndex = i;
-                break;
-            }
-        }
+        int matchedIndex = findRecoveryCodeIndex(account, rawCode);
         if (matchedIndex < 0) {
             return false;
         }
@@ -381,6 +374,21 @@ public final class Accounts {
         account.allowNextDeviceEnroll = true;
         save();
         return true;
+    }
+
+    private int findRecoveryCodeIndex(Account account, String rawCode) {
+        String candidateHash = hashRecoveryCode(rawCode);
+        if (candidateHash == null || account == null || account.recoveryHashes.isEmpty()) {
+            return -1;
+        }
+        byte[] candidateBytes = candidateHash.getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i < account.recoveryHashes.size(); i++) {
+            byte[] storedBytes = account.recoveryHashes.get(i).getBytes(StandardCharsets.UTF_8);
+            if (MessageDigest.isEqual(candidateBytes, storedBytes)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static String hashRecoveryCode(String rawCode) {

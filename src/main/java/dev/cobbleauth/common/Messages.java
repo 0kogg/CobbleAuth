@@ -14,6 +14,10 @@ public final class Messages {
         return format(Verifier.kickText(reasonCode));
     }
 
+    public static Component versionKick(String reasonCode) {
+        return format(Verifier.versionKickText(reasonCode));
+    }
+
     public static Component preAuthMessage(String reasonCode, String detailedText) {
         if (CobbleAuth.redactKickReasons()) {
             return kick(reasonCode);

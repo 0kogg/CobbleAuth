@@ -3,6 +3,7 @@ package dev.cobbleauth.common;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Optional;
@@ -11,7 +12,15 @@ import java.util.Optional;
 public final class InvitePin {
     private static final int DEFAULT_PORT = 25565;
 
-    public record ParsedInvite(String host, int port, String normalizedPinKey, String fingerprint) {
+    public record ParsedInvite(
+            String host, int port, String normalizedPinKey, String fingerprint, String inviteToken) {
+        public ParsedInvite {
+            inviteToken = inviteToken == null ? "" : inviteToken.trim();
+        }
+
+        public ParsedInvite(String host, int port, String normalizedPinKey, String fingerprint) {
+            this(host, port, normalizedPinKey, fingerprint, "");
+        }
     }
 
     private record HostPort(String host, int port) {
@@ -55,6 +64,7 @@ public final class InvitePin {
             String query = trimmed.substring(prefix.length());
             String rawHost = null;
             String rawFp = null;
+            String rawInvite = "";
             for (String param : query.split("&")) {
                 int eq = param.indexOf('=');
                 if (eq <= 0) {
@@ -66,9 +76,11 @@ public final class InvitePin {
                     rawHost = val;
                 } else if ("fp".equals(key)) {
                     rawFp = val;
+                } else if ("invite".equals(key)) {
+                    rawInvite = val;
                 }
             }
-            return buildInvite(rawHost, rawFp);
+            return buildInvite(rawHost, rawFp, rawInvite);
         }
 
         int fragIndex = trimmed.indexOf("#cobbleauth=");
@@ -79,14 +91,23 @@ public final class InvitePin {
         }
         if (fragIndex > 0) {
             String rawHost = trimmed.substring(0, fragIndex);
-            String rawFp = trimmed.substring(fragIndex + fragLen);
-            return buildInvite(rawHost, rawFp);
+            String rest = trimmed.substring(fragIndex + fragLen);
+            String[] parts = rest.split("&");
+            String rawFp = parts.length > 0 ? parts[0] : "";
+            String rawInvite = "";
+            for (int i = 1; i < parts.length; i++) {
+                int eq = parts[i].indexOf('=');
+                if (eq > 0 && "invite".equals(decode(parts[i].substring(0, eq)))) {
+                    rawInvite = decode(parts[i].substring(eq + 1));
+                }
+            }
+            return buildInvite(rawHost, rawFp, rawInvite);
         }
 
         return Optional.empty();
     }
 
-    private static Optional<ParsedInvite> buildInvite(String rawHost, String rawFp) {
+    private static Optional<ParsedInvite> buildInvite(String rawHost, String rawFp, String rawInvite) {
         if (rawHost == null || rawFp == null) {
             return Optional.empty();
         }
@@ -98,7 +119,8 @@ public final class InvitePin {
         if (hp == null) {
             return Optional.empty();
         }
-        return Optional.of(new ParsedInvite(hp.host(), hp.port(), formatNormalizedKey(hp.host(), hp.port()), fp));
+        String token = rawInvite == null ? "" : rawInvite.trim();
+        return Optional.of(new ParsedInvite(hp.host(), hp.port(), formatNormalizedKey(hp.host(), hp.port()), fp, token));
     }
 
     public static String extractHost(String input) {
@@ -157,11 +179,27 @@ public final class InvitePin {
     }
 
     public static String formatUri(String host, String fingerprint) {
-        return "cobbleauth://pin?host=" + normalizePinKey(host) + "&fp=" + fingerprint.toLowerCase(Locale.ROOT);
+        return formatUri(host, fingerprint, "");
+    }
+
+    public static String formatUri(String host, String fingerprint, String inviteToken) {
+        String base = "cobbleauth://pin?host=" + normalizePinKey(host) + "&fp=" + fingerprint.toLowerCase(Locale.ROOT);
+        if (inviteToken != null && !inviteToken.isBlank()) {
+            return base + "&invite=" + URLEncoder.encode(inviteToken.trim(), StandardCharsets.UTF_8);
+        }
+        return base;
     }
 
     public static String formatAddressFragment(String host, String fingerprint) {
-        return normalizePinKey(host) + "#cobbleauth=" + fingerprint.toLowerCase(Locale.ROOT);
+        return formatAddressFragment(host, fingerprint, "");
+    }
+
+    public static String formatAddressFragment(String host, String fingerprint, String inviteToken) {
+        String base = normalizePinKey(host) + "#cobbleauth=" + fingerprint.toLowerCase(Locale.ROOT);
+        if (inviteToken != null && !inviteToken.isBlank()) {
+            return base + "&invite=" + inviteToken.trim();
+        }
+        return base;
     }
 
     private static String formatNormalizedKey(String lowerHost, int port) {

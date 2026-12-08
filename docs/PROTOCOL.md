@@ -19,6 +19,11 @@ packets in the login phase (`0x4341xxxx` transaction IDs) before `PlayerList.can
 All integers (`VarInt`, `Long`) and strings (`VarInt` byte length + UTF-8) follow standard
 Minecraft `FriendlyByteBuf` framing (`HandshakeWire`).
 
+Every `Challenge`, `Proof`, and `AuthResult` message is prefixed with a frozen `ProtocolHeader`
+before its body (`magic = 0x43415631`, `minProtocol` VarInt, `maxProtocol` VarInt, `modVersion`
+UTF-8, `downloadUrl` UTF-8, `capabilities` VarInt) so incompatible major versions trigger clean
+version-mismatch handling before decoding inner payload fields or running signature verification.
+
 ## 2. Routing State Machine (`ServerLoginPacketListenerImpl`)
 
 1. **Singleplayer / LAN guard**:
@@ -81,7 +86,9 @@ Where `<serverFingerprint>` is the lowercase hex encoding of the first 16 bytes 
 | `nonce` | UTF-8 string | 64 chars | Must echo `challenge.nonce` |
 | `timestamp` | `int64` | 8 bytes | Must echo `challenge.timestamp` |
 | `version` | UTF-8 string | 64 chars | Client mod version string |
-| `clientX25519Public` *(optional)* | UTF-8 string | 256 chars | Base64 X.509 ephemeral X25519 public key |
+| `clientX25519Public` *(optional)* | UTF-8 string | 256 chars | Base64 X.509 ephemeral X25519 public key (empty if `capabilities` carries CAKE fields) |
+| `inviteToken` *(if `capabilities & 0x01`)* | UTF-8 string | 512 chars | CAKE signed server whitelist invite `<id>.<expiresSec>.<sigB64Url>` |
+| `linkCode` *(if `capabilities & 0x02`)* | UTF-8 string | 32 chars | CAKE 6-character device pairing code or backup recovery code |
 
 **Proof signature transcript** (UTF-8 bytes):
 
@@ -117,14 +124,25 @@ When both server and client exchange ephemeral X25519 keys and `result.transport
    - Client receives `result`, installs `cobbleauth_decrypt`, sends `result` ack, then installs
      `cobbleauth_encrypt`.
 
-## 5. Server Pin Formats
+## 5. CAKE Server Pins, Signed Invites & Status Beacons (`25565`)
 
-- Invite URI: `cobbleauth://pin?host=<host[:port]>&fp=<32hex>`
-- Server list address fragment: `<host[:port]>#cobbleauth=<32hex>`
+CAKE (**CobbleAuth Key Exchange**) layers invite onboarding, live multi-device linking, and
+HTTPS-style server status verification directly over standard Minecraft TCP port `25565`:
+
+- Invite URI: `cobbleauth://pin?host=<host[:port]>&fp=<32hex>[&invite=<token>]`
+- Server list address fragment: `<host[:port]>#cobbleauth=<32hex>[&invite=<token>]`
 - Legacy `endoauth://pin?...` and `#endoauth=` strings remain accepted when parsing.
 - Pin storage keys in `servers.properties` use normalized `<lowercase-host>:<port>` (default port
   `25565`; bracketed `[ipv6]:port` for IPv6), falling back to resolved remote socket `host:port`
   and never bare `serverId`.
+- **Signed Whitelist Invite (`invite=<id>.<expiresSec>.<sigB64Url>`):** Server signs UTF-8
+  `"cobbleauth-invite:" + id + ":" + expiresAtEpochSec` with `serverPrivateKey`. Redeemed only
+  after client proof signature verification passes.
+- **Multiplayer Status Beacon (`status_beacon=true`):** `ClientboundStatusResponsePacket` appends an
+  optional `"cobbleauth"` JSON object (`minProto`, `maxProto`, `version`, `key`, `ts`, `sig`) ignored
+  silently by vanilla clients. Clients verify Ed25519 signature over
+  `"cobbleauth-status:" + fingerprint + ":" + minProto + ":" + maxProto + ":" + modVersion + ":" + ts`
+  and display a green verified, blue detected, amber update, or red key-mismatch padlock.
 
 ## 6. Stable Machine-Readable Reason Codes
 
@@ -132,8 +150,9 @@ When both server and client exchange ephemeral X25519 keys and `result.transport
 `name_reserved`, `premium_reserved`, `premium_unverified`, `max_devices_reached`,
 `max_sessions_reached`, `session_active`, `session_replaced`, `login_timeout`,
 `invalid_mode`, `premium_pending`, `reclaim_pending`, `floodgate_pending`,
-`floodgate_only`, `client_outdated`, `replay`, `challenge_mismatch`, `bad_signature`,
-`invalid_key`, `malformed_proof`, `internal_error`.
+`floodgate_only`, `client_outdated`, `upgrade_required`, `invite_invalid`, `invite_expired`,
+`invite_exhausted`, `link_invalid`, `link_expired`, `replay`, `challenge_mismatch`,
+`bad_signature`, `invalid_key`, `malformed_proof`, `internal_error`.
 
 ## 7. Signed Proxy Forwarding Envelope (`cobbleauth-proxy-v1`)
 

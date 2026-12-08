@@ -25,6 +25,7 @@ class ClientConfigTest {
     void createsDefaultsAndPersistsSavesAndReset() throws Exception {
         ClientConfig.init(tempDir);
         ClientConfig.Values defaults = ClientConfig.values();
+        assertEquals(ClientConfig.VaultScope.SHARED, defaults.vaultScope());
         assertEquals(ClientConfig.KeystoreMode.AUTO, defaults.keystoreMode());
         assertEquals("", defaults.manualKeystorePath());
         assertFalse(defaults.strictPinning());
@@ -38,6 +39,7 @@ class ClientConfigTest {
         assertTrue(Files.exists(tempDir.resolve(ClientConfig.FILE_NAME)));
 
         ClientConfig.Values updated = defaults
+                .withVaultScope(ClientConfig.VaultScope.INSTANCE)
                 .withKeystoreMode(ClientConfig.KeystoreMode.GAME_FOLDER)
                 .withManualKeystorePath("/custom/keys/alt.key")
                 .withStrictPinning(true)
@@ -62,13 +64,15 @@ class ClientConfigTest {
     void logsInvalidModesBooleansAndUnknownKeysAndFallsBackToDefaults() throws Exception {
         Files.writeString(
                 tempDir.resolve(ClientConfig.FILE_NAME),
-                "keystore_mode=galactic\nstrict_pinning=maybe\nrequire_transport_encryption=true\nmade_up_key=123\n");
+                "vault_scope=moon\nkeystore_mode=galactic\nstrict_pinning=maybe\nrequire_transport_encryption=true\nmade_up_key=123\n");
         List<String> errors = new ArrayList<>();
 
         ClientConfig.init(tempDir, errors::add);
+        assertEquals(ClientConfig.VaultScope.SHARED, ClientConfig.values().vaultScope());
         assertEquals(ClientConfig.KeystoreMode.AUTO, ClientConfig.values().keystoreMode());
         assertFalse(ClientConfig.values().strictPinning());
         assertTrue(ClientConfig.values().requireTransportEncryption());
+        assertTrue(errors.stream().anyMatch(e -> e.contains("vault_scope")));
         assertTrue(errors.stream().anyMatch(e -> e.contains("keystore_mode")));
         assertTrue(errors.stream().anyMatch(e -> e.contains("strict_pinning")));
         assertTrue(errors.stream().anyMatch(e -> e.contains("made_up_key")));

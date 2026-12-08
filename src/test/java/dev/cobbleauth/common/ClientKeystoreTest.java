@@ -25,6 +25,7 @@ class ClientKeystoreTest {
     @AfterEach
     void cleanupMocks() {
         OsKeyring.setBackendForTest(null);
+        ClientKeystore.setSharedVaultOverrideForTest(null);
         ClientConfig.init(null);
     }
 
@@ -181,7 +182,9 @@ class ClientKeystoreTest {
         });
 
         Path dir = config.resolve("keyring-instance/config");
-        ClientConfig.Values autoCfg = ClientConfig.Values.defaults().withKeystoreMode(ClientConfig.KeystoreMode.AUTO);
+        ClientConfig.Values autoCfg = ClientConfig.Values.defaults()
+                .withVaultScope(ClientConfig.VaultScope.INSTANCE)
+                .withKeystoreMode(ClientConfig.KeystoreMode.AUTO);
         ClientKeystore.initWithConfig(dir, autoCfg, null);
 
         assertTrue(ClientKeystore.isEncryptedOnDisk());
@@ -307,5 +310,65 @@ class ClientKeystoreTest {
         String rotatedFp = ClientKeystore.rotateKeyPair(null);
         assertEquals(32, rotatedFp.length());
         assertNotEquals(originalFp, rotatedFp);
+    }
+
+    @Test
+    void sharesPerPcVaultAcrossInstancesMigratesLegacyAndFallsBackWhenUnwritable() throws Exception {
+        Path legacyConfig = config.resolve("instance-1/config");
+        ClientConfig.Values legacyCfg = ClientConfig.Values.defaults()
+                .withVaultScope(ClientConfig.VaultScope.INSTANCE)
+                .withKeystoreMode(ClientConfig.KeystoreMode.MANUAL);
+        ClientKeystore.initWithConfig(legacyConfig, legacyCfg, null);
+        String legacyPub = ClientKeystore.publicKey();
+        ClientKeystore.prePin("legacy.example.net:25565", "abcdef0123456789abcdef0123456789");
+
+        Path sharedVault = config.resolve("shared-pc-vault");
+        ClientKeystore.setSharedVaultOverrideForTest(sharedVault);
+        ClientConfig.Values sharedCfg = ClientConfig.Values.defaults()
+                .withVaultScope(ClientConfig.VaultScope.SHARED)
+                .withKeystoreMode(ClientConfig.KeystoreMode.AUTO);
+        ClientKeystore.initWithConfig(legacyConfig, sharedCfg, null);
+
+        assertTrue(ClientKeystore.isSharedVaultActive());
+        assertEquals(legacyPub, ClientKeystore.publicKey());
+        assertTrue(Files.exists(sharedVault.resolve("client.key")));
+        assertEquals("abcdef0123456789abcdef0123456789", ClientKeystore.getPin("legacy.example.net:25565"));
+
+        // Second completely separate Minecraft instance shares the same identity and pins automatically
+        Path instance2Config = config.resolve("instance-2/config");
+        ClientKeystore.initWithConfig(instance2Config, sharedCfg, null);
+        assertTrue(ClientKeystore.isSharedVaultActive());
+        assertEquals(legacyPub, ClientKeystore.publicKey());
+        assertEquals("abcdef0123456789abcdef0123456789", ClientKeystore.getPin("legacy.example.net:25565"));
+
+        // Unwritable vault path (e.g. blocked by a regular file) falls back cleanly to instance config dir
+        Path blockedVault = config.resolve("blocked-vault-file");
+        Files.writeString(blockedVault, "not-a-directory");
+        ClientKeystore.setSharedVaultOverrideForTest(blockedVault);
+        Path instance3Config = config.resolve("instance-3/config");
+        ClientKeystore.initWithConfig(instance3Config, sharedCfg, null);
+        assertFalse(ClientKeystore.isSharedVaultActive());
+        assertTrue(ClientKeystore.isSharedVaultFallback());
+        assertTrue(Files.exists(instance3Config.resolve("client.key")));
+    }
+
+    @Test
+    void resolvesSharedVaultPathsAcrossOperatingSystems() {
+        assertEquals(
+                Path.of("C:/Users/Alex/AppData/Roaming/CobbleAuth").toAbsolutePath().normalize(),
+                ClientKeystore.resolveSharedVaultDirectory(
+                        "Windows 11", "C:/Users/Alex/AppData/Roaming", "C:/Users/Alex", null, null));
+        assertEquals(
+                Path.of("/Users/alex/Library/Application Support/CobbleAuth").toAbsolutePath().normalize(),
+                ClientKeystore.resolveSharedVaultDirectory(
+                        "Mac OS X", null, "/Users/alex", null, null));
+        assertEquals(
+                Path.of("/custom/xdg/cobbleauth").toAbsolutePath().normalize(),
+                ClientKeystore.resolveSharedVaultDirectory(
+                        "Linux", null, "/home/alex", "/custom/xdg", null));
+        assertEquals(
+                Path.of("/home/alex/.local/share/cobbleauth").toAbsolutePath().normalize(),
+                ClientKeystore.resolveSharedVaultDirectory(
+                        "Linux", null, "/home/alex", null, null));
     }
 }
