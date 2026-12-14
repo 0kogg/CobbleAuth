@@ -1,5 +1,6 @@
 package dev.cobbleauth.client;
 
+import dev.cobbleauth.common.CobbleAuth;
 import dev.cobbleauth.common.StatusBeacon;
 import java.util.ArrayList;
 import java.util.List;
@@ -7,16 +8,27 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 /**
- * Renders the temporary crisp pixel-art HTTPS padlock badge next to multiplayer server entries
- * (verified green, detected blue, update amber, mismatch red) until designer icon PNGs are added.
+ * Renders the designer-made 16x16 CAKE HTTPS padlock badge next to multiplayer server entries
+ * (verified, detected, update required, key mismatch) from {@code textures/gui/cake/}.
  */
 public final class CobbleAuthPadlockRenderer {
-    public static final int BADGE_SIZE = 9;
+    public static final int BADGE_SIZE = 16;
+
+    private static final Identifier VERIFIED_ICON = icon("cake_verif");
+    private static final Identifier DETECTED_ICON = icon("cake_detected");
+    private static final Identifier UPDATE_ICON = icon("cake_update");
+    private static final Identifier MISMATCH_ICON = icon("cake_mismatch");
 
     private CobbleAuthPadlockRenderer() {
+    }
+
+    private static Identifier icon(String name) {
+        return Identifier.fromNamespaceAndPath(CobbleAuth.NAMESPACE, "textures/gui/cake/" + name + ".png");
     }
 
     public static void render(
@@ -52,64 +64,27 @@ public final class CobbleAuthPadlockRenderer {
 
     private static void drawPadlockIcon(
             GuiGraphicsExtractor graphics, int x, int y, StatusBeacon.Badge badge) {
-        int outline = 0xFF14181F;
-        int shackleColor;
-        int bodyLight;
-        int bodyMain;
-        int detailColor;
-        switch (badge) {
-            case VERIFIED -> {
-                shackleColor = 0xFF86EFAC;
-                bodyLight = 0xFF34D399;
-                bodyMain = 0xFF059669;
-                detailColor = 0xFFECFDF5;
-            }
-            case DETECTED -> {
-                shackleColor = 0xFF93C5FD;
-                bodyLight = 0xFF60A5FA;
-                bodyMain = 0xFF2563EB;
-                detailColor = 0xFFEFF6FF;
-            }
-            case UPDATE_REQUIRED -> {
-                shackleColor = 0xFFFDE68A;
-                bodyLight = 0xFFFBBF24;
-                bodyMain = 0xFFD97706;
-                detailColor = 0xFF1F2937;
-            }
-            case KEY_MISMATCH -> {
-                shackleColor = 0xFFFCA5A5;
-                bodyLight = 0xFFF87171;
-                bodyMain = 0xFFDC2626;
-                detailColor = 0xFFFFFFFF;
-            }
-            default -> {
-                return;
-            }
+        Identifier texture = switch (badge) {
+            case VERIFIED -> VERIFIED_ICON;
+            case DETECTED -> DETECTED_ICON;
+            case UPDATE_REQUIRED -> UPDATE_ICON;
+            case KEY_MISMATCH -> MISMATCH_ICON;
+            default -> null;
+        };
+        if (texture == null) {
+            return;
         }
-
-        // 9x9 crisp pixel padlock:
-        // top shackle arch
-        graphics.fill(x + 2, y, x + 7, y + 1, shackleColor);
-        graphics.fill(x + 2, y + 1, x + 3, y + 4, shackleColor);
-        if (badge == StatusBeacon.Badge.KEY_MISMATCH) {
-            // Broken/open shackle on right side when key mismatches
-            graphics.fill(x + 6, y + 1, x + 7, y + 2, shackleColor);
-        } else {
-            graphics.fill(x + 6, y + 1, x + 7, y + 4, shackleColor);
-        }
-
-        // outer shadow & body
-        graphics.fill(x + 1, y + 3, x + 8, y + 9, outline);
-        graphics.fill(x + 2, y + 4, x + 7, y + 5, bodyLight);
-        graphics.fill(x + 2, y + 5, x + 7, y + 8, bodyMain);
-
-        // center keyhole / alert glyph
-        if (badge == StatusBeacon.Badge.KEY_MISMATCH) {
-            graphics.fill(x + 4, y + 5, x + 5, y + 7, detailColor);
-            graphics.fill(x + 4, y + 7, x + 5, y + 8, detailColor);
-        } else {
-            graphics.fill(x + 4, y + 5, x + 5, y + 7, detailColor);
-        }
+        graphics.blit(
+                RenderPipelines.GUI_TEXTURED,
+                texture,
+                x,
+                y,
+                0.0F,
+                0.0F,
+                BADGE_SIZE,
+                BADGE_SIZE,
+                BADGE_SIZE,
+                BADGE_SIZE);
     }
 
     private static List<Component> buildTooltip(StatusBeacon.VerificationResult result) {
